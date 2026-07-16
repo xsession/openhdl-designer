@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.24)
+project(openhdl_cherry_host LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+option(OPENHDL_FETCH_CHERRY "Fetch Cherry while configuring" ON)
+include(FetchContent)
+if(OPENHDL_FETCH_CHERRY)
+  FetchContent_Declare(cherry GIT_REPOSITORY https://github.com/infiniteHQ/Cherry.git GIT_TAG main)
+  FetchContent_MakeAvailable(cherry)
+endif()
+add_executable(openhdl-designer src/main.cpp)
+# Cherry target names can change; adapt this line to the pinned Cherry release.
+if(TARGET cherry) target_link_libraries(openhdl-designer PRIVATE cherry) endif()

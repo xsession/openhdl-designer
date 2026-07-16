@@ -1,0 +1,9 @@
+{
+  "toolchains": {
+    "sv-lint": {"kind":"lint","command":"verilator","args":["--lint-only","-Wall","generated/top.sv"]},
+    "synth-ice40": {"kind":"synthesize","command":"yosys","args":["-p","read_verilog -sv generated/top.sv; synth_ice40 -top top -json build/top.json"]},
+    "pnr-ice40": {"kind":"synthesize","command":"nextpnr-ice40","args":["--hx8k","--package","ct256","--json","build/top.json","--asc","build/top.asc"]},
+    "formal": {"kind":"custom","command":"sby","args":["-f","formal/top.sby"]},
+    "program": {"kind":"program","command":"openFPGALoader","args":["-b","ice40_generic","build/top.bin"]}
+  }
+}

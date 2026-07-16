@@ -1,0 +1,20 @@
+{
+  "name": "openhdl-designer",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @openhdl/server --filter @openhdl/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "docker:up": "docker compose up --build",
+    "vscode:package": "pnpm --filter @openhdl/vscode package",
+    "toolchain:install": "bash scripts/install-oss-cad-suite.sh",
+    "toolchain:status": "curl -fsS http://127.0.0.1:4310/api/toolchains/oss-cad-suite"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  }
+}

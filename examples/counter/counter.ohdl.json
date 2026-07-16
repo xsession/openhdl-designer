@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "name": "counter-demo",
+  "top": "counter",
+  "revision": 1,
+  "settings": {"outputDirectory":"generated","defaultLanguage":"systemverilog","autoSave":true,"timescale":"1ns/1ps"},
+  "modules": [{
+    "schemaVersion": 2,
+    "id": "counter",
+    "name": "counter",
+    "language": "systemverilog",
+    "kind": "fsm",
+    "ports": [
+      {"id":"clk","name":"clk","direction":"input","type":"logic","side":"left"},
+      {"id":"rst","name":"rst_n","direction":"input","type":"logic","side":"left"},
+      {"id":"enable","name":"enable","direction":"input","type":"logic","side":"left"},
+      {"id":"q","name":"q","direction":"output","type":"logic","width":"8","side":"right"}
+    ],
+    "generics": [{"id":"width","name":"WIDTH","type":"int","defaultValue":"8"}],
+    "instances": [], "nets": [], "declarations": [], "truthTables": [], "textBlocks": [],
+    "fsms": [{
+      "id":"mode_fsm","name":"mode_fsm","clock":"clk","reset":"rst_n","resetActive":"low","resetAsync":true,"stateType":"binary",
+      "states":[{"id":"idle","name":"IDLE","position":{"x":120,"y":120},"initial":true},{"id":"counting","name":"COUNTING","position":{"x":420,"y":120}}],
+      "transitions":[{"id":"start","from":"idle","to":"counting","condition":"enable"},{"id":"stop","from":"counting","to":"idle","condition":"!enable"}]
+    }]
+  }]
+}

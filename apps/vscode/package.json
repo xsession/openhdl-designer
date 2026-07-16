@@ -1,0 +1,78 @@
+{
+  "name": "openhdl-designer-vscode",
+  "displayName": "OpenHDL Designer",
+  "publisher": "codelayer",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Visualization"
+  ],
+  "activationEvents": [
+    "onLanguage:verilog",
+    "onLanguage:vhdl",
+    "onCommand:openhdl.openDesigner",
+    "onCommand:openhdl.importCurrent",
+    "onCommand:openhdl.toolchainStatus"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "openhdl.openDesigner",
+        "title": "OpenHDL: Open Designer"
+      },
+      {
+        "command": "openhdl.generate",
+        "title": "OpenHDL: Generate HDL"
+      },
+      {
+        "command": "openhdl.importCurrent",
+        "title": "OpenHDL: Import Current HDL"
+      },
+      {
+        "command": "openhdl.toolchainStatus",
+        "title": "OpenHDL: OSS CAD Suite Status"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "openhdl.diagram",
+        "displayName": "OpenHDL Diagram",
+        "selector": [
+          {
+            "filenamePattern": "*.ohdl.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "configuration": {
+      "title": "OpenHDL Designer",
+      "properties": {
+        "openhdl.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:4310",
+          "description": "Local OpenHDL Designer service URL"
+        },
+        "openhdl.ossCadSuiteRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Optional OSS CAD Suite root used when launching external OpenHDL services"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
+    "package": "pnpm build && vsce package"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.96.0",
+    "esbuild": "^0.24.2",
+    "@vscode/vsce": "^3.2.1",
+    "typescript": "^5.7.3"
+  }
+}

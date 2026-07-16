@@ -1,0 +1,16 @@
+services:
+  openhdl:
+    build:
+      context: .
+      args:
+        OSS_CAD_SUITE_VERSION: ${OSS_CAD_SUITE_VERSION:-2026-07-15}
+    ports:
+      - "4300:4310"
+    volumes:
+      - ./data:/data
+    environment:
+      OPENHDL_DATA: /data
+      OPENHDL_WEB: /app/apps/web/dist
+      OSS_CAD_SUITE_ROOT: /opt/oss-cad-suite
+      OPENHDL_ALLOWED_TOOLS: yosys,yosys-slang,slang-driver,ghdl,nvc,iverilog,vvp,verilator,sby,eqy,mcy,nextpnr-ice40,nextpnr-ecp5,nextpnr-gowin,nextpnr-nexus,nextpnr-machxo2,nextpnr-xilinx,icepack,ecppack,gowin_pack,openFPGALoader,openocd,dfu-util,gtkwave,surfer,python3,tabbypy3
+    restart: unless-stopped
