@@ -1,0 +1,28 @@
+---
+import "../styles/app.css";
+
+type Props = {
+  title?: string;
+};
+
+const { title = "OpenHDL Designer" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Astro shell for the OpenHDL Designer React workspace."
+    />
+    <title>{title}</title>
+  </head>
+  <body class="designer-shell">
+    <div class="shell-chrome">
+      <div class="shell-accent"></div>
+      <slot />
+    </div>
+  </body>
+</html>
