@@ -7,27 +7,32 @@ export function ToolsPanel({ project }: { project: ProjectModel }) {
 
   return (
     <div className="tools">
-      <h2>Toolchains</h2>
-      {Object.keys(project.toolchains ?? {}).map((name) => (
-        <button
-          key={name}
-          onClick={async () =>
-            setResult(
-              JSON.stringify(
-                await api("/tool/run", {
-                  method: "POST",
-                  body: JSON.stringify({ project, name }),
-                }),
-                null,
-                2,
-              ),
-            )
-          }
-        >
-          Run {name}
-        </button>
-      ))}
-      <pre>
+      <div className="panel-header">
+        <strong>Toolchains</strong>
+        <span>{Object.keys(project.toolchains ?? {}).length} configured</span>
+      </div>
+      <div className="tool-list">
+        {Object.keys(project.toolchains ?? {}).map((name) => (
+          <button
+            key={name}
+            onClick={async () =>
+              setResult(
+                JSON.stringify(
+                  await api("/tool/run", {
+                    method: "POST",
+                    body: JSON.stringify({ project, name }),
+                  }),
+                  null,
+                  2,
+                ),
+              )
+            }
+          >
+            Run {name}
+          </button>
+        ))}
+      </div>
+      <pre className="tool-output">
         {result ||
           "Configure GHDL, NVC, Icarus, Verilator, Yosys or nextpnr in project.toolchains."}
       </pre>

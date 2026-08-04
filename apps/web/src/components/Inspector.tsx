@@ -7,12 +7,27 @@ type Props = {
 
 export function Inspector({ module, update }: Props) {
   if (!module) {
-    return <aside className="right" />;
+    return (
+      <aside className="side-panel right-panel">
+        <div className="panel-header">
+          <strong>Inspector</strong>
+          <span>No selection</span>
+        </div>
+      </aside>
+    );
   }
 
   return (
-    <aside className="right">
-      <h3>Properties</h3>
+    <aside className="side-panel right-panel">
+      <div className="panel-header">
+        <strong>Inspector</strong>
+        <span>{module.language}</span>
+      </div>
+      <div className="summary-card">
+        <strong>{module.name}</strong>
+        <span>{module.kind} | {module.ports.length} ports</span>
+      </div>
+      <div className="section-label">Identity</div>
       <label>
         Name
         <input
@@ -47,7 +62,7 @@ export function Inspector({ module, update }: Props) {
           <option value="text">HDL Text</option>
         </select>
       </label>
-      <h3>Ports</h3>
+      <div className="section-label">Ports</div>
       {module.ports.map((port, index) => (
         <div className="port-edit" key={port.id}>
           <input

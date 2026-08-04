@@ -39,5 +39,26 @@ async function inspect(name:string,env:NodeJS.ProcessEnv):Promise<ToolInfo>{
   for(const args of [['--version'],['-V'],['-v']]){const r=await capture(found,args,env,2500);if(r.code===0||r.output)return{name,available:true,path:found,version:r.output.split(/\r?\n/)[0]?.slice(0,240)}}
   return{name,available:true,path:found};
 }
-async function which(name:string,search:string){for(const dir of search.split(path.delimiter)){if(!dir)continue;const p=path.join(dir,name);try{await fs.access(p);return p}catch{}}}
-function capture(command:string,args:string[],env:NodeJS.ProcessEnv,timeout:number):Promise<{code:number;output:string}>{return new Promise(resolve=>{const child=spawn(command,args,{env,shell:false});let out='';const timer=setTimeout(()=>child.kill('SIGKILL'),timeout);child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>out+=d);child.on('error',()=>{clearTimeout(timer);resolve({code:-1,output:out})});child.on('close',c=>{clearTimeout(timer);resolve({code:c??-1,output:out.trim()})})})}
+async function which(name:string,search:string){
+  for(const dir of search.split(path.delimiter)){
+    if(!dir)continue;
+    const candidate=path.join(dir,name);
+    try{
+      const stat=await fs.stat(candidate);
+      if(stat.isFile())return candidate;
+    }catch{}
+  }
+}
+function capture(command:string,args:string[],env:NodeJS.ProcessEnv,timeout:number):Promise<{code:number;output:string}>{
+  return new Promise(resolve=>{
+    let child;
+    let out='';
+    try{child=spawn(command,args,{env,shell:false});}
+    catch{return resolve({code:-1,output:out});}
+    const timer=setTimeout(()=>child.kill('SIGKILL'),timeout);
+    child.stdout.on('data',d=>out+=d);
+    child.stderr.on('data',d=>out+=d);
+    child.on('error',()=>{clearTimeout(timer);resolve({code:-1,output:out})});
+    child.on('close',c=>{clearTimeout(timer);resolve({code:c??-1,output:out.trim()})});
+  });
+}

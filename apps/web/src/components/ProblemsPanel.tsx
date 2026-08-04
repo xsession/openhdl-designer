@@ -8,11 +8,12 @@ export function ProblemsPanel({ items }: { items: Diagnostic[] }) {
         <EmptyState text="No diagnostics. Run Analyze." />
       ) : (
         items.map((item, index) => (
-          <div className={item.severity} key={`${item.code}-${index}`}>
-            <b>
-              {item.severity.toUpperCase()} {item.code}
-            </b>{" "}
-            {item.message}
+          <div className={`problem-row ${item.severity}`} key={`${item.code}-${index}`}>
+            <div className="problem-meta">
+              <b>{item.code}</b>
+              <span>{item.severity.toUpperCase()}</span>
+            </div>
+            <div>{item.message}</div>
           </div>
         ))
       )}
