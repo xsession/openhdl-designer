@@ -1,40 +1,129 @@
 {
   "name": "openhdl-designer-vscode",
   "displayName": "OpenHDL Designer",
+  "description": "Graphical HDL hierarchy and component-layout editor with two-way VHDL, Verilog, and SystemVerilog source navigation.",
   "publisher": "codelayer",
-  "version": "0.1.0",
+  "version": "0.6.1",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.96.0"
   },
   "categories": [
     "Programming Languages",
-    "Visualization"
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "HDL",
+    "VHDL",
+    "Verilog",
+    "SystemVerilog",
+    "FPGA",
+    "hierarchy",
+    "block diagram"
+  ],
+  "extensionKind": [
+    "workspace"
   ],
   "activationEvents": [
+    "onCustomEditor:openhdl.diagram",
+    "onView:openhdlHierarchy",
+    "onView:openhdlComponents",
     "onLanguage:verilog",
+    "onLanguage:systemverilog",
     "onLanguage:vhdl",
     "onCommand:openhdl.openDesigner",
     "onCommand:openhdl.importCurrent",
-    "onCommand:openhdl.toolchainStatus"
+    "onCommand:openhdl.importWorkspace",
+    "onCommand:openhdl.reimportWorkspace",
+    "onCommand:openhdl.showDiagramForActiveCode",
+    "onCommand:openhdl.openCode"
   ],
   "main": "./dist/extension.js",
+  "files": [
+    "dist/**",
+    "media/**",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "package.json"
+  ],
   "contributes": {
     "commands": [
       {
         "command": "openhdl.openDesigner",
-        "title": "OpenHDL: Open Designer"
+        "title": "OpenHDL: Open Full Designer",
+        "icon": "$(open-preview)"
       },
       {
         "command": "openhdl.generate",
-        "title": "OpenHDL: Generate HDL"
+        "title": "OpenHDL: Generate HDL",
+        "icon": "$(export)"
       },
       {
         "command": "openhdl.importCurrent",
-        "title": "OpenHDL: Import Current HDL"
+        "title": "OpenHDL: Import Current HDL",
+        "icon": "$(file-add)"
+      },
+      {
+        "command": "openhdl.importWorkspace",
+        "title": "OpenHDL: Import HDL Workspace",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "openhdl.reimportWorkspace",
+        "title": "OpenHDL: Re-import HDL Workspace",
+        "icon": "$(sync)"
       },
       {
         "command": "openhdl.toolchainStatus",
-        "title": "OpenHDL: OSS CAD Suite Status"
+        "title": "OpenHDL: OSS CAD Suite Status",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "openhdl.refreshHierarchy",
+        "title": "Refresh OpenHDL Hierarchy",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "openhdl.focusHierarchy",
+        "title": "OpenHDL: Focus Hierarchy",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "openhdl.showDiagramForActiveCode",
+        "title": "OpenHDL: Show Diagram for Active HDL",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "openhdl.openDiagramFile",
+        "title": "OpenHDL: Open Project Diagram",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "openhdl.openCode",
+        "title": "OpenHDL: Open HDL Source",
+        "icon": "$(code)"
+      },
+      {
+        "command": "openhdl.openDefinition",
+        "title": "OpenHDL: Open Component Definition",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "openhdl.addComponentToDiagram",
+        "title": "Add Component to Active Diagram",
+        "icon": "$(add)"
+      },
+      {
+        "command": "openhdl.autoLayout",
+        "title": "OpenHDL: Auto-layout Diagram",
+        "icon": "$(layout)"
+      },
+      {
+        "command": "openhdl.fitDiagram",
+        "title": "OpenHDL: Fit Diagram",
+        "icon": "$(screen-full)"
       }
     ],
     "customEditors": [
@@ -49,29 +138,214 @@
         "priority": "default"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "openhdlExplorer",
+          "title": "OpenHDL",
+          "icon": "media/openhdl.svg"
+        }
+      ]
+    },
+    "views": {
+      "openhdlExplorer": [
+        {
+          "id": "openhdlHierarchy",
+          "name": "Hierarchy",
+          "icon": "media/openhdl.svg",
+          "contextualTitle": "OpenHDL Hierarchy",
+          "visibility": "visible"
+        },
+        {
+          "id": "openhdlComponents",
+          "name": "Components",
+          "icon": "media/openhdl.svg",
+          "contextualTitle": "OpenHDL Components",
+          "visibility": "visible"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "openhdlHierarchy",
+        "contents": "No OpenHDL project is loaded.\n[Import HDL Workspace](command:openhdl.importWorkspace)\n[Open Full Designer](command:openhdl.openDesigner)"
+      },
+      {
+        "view": "openhdlComponents",
+        "contents": "Open an `.ohdl.json` diagram or select a hierarchy item to populate the component library."
+      }
+    ],
     "configuration": {
       "title": "OpenHDL Designer",
       "properties": {
         "openhdl.serverUrl": {
           "type": "string",
           "default": "http://127.0.0.1:4310",
-          "description": "Local OpenHDL Designer service URL"
+          "description": "Local OpenHDL Designer service URL."
         },
         "openhdl.ossCadSuiteRoot": {
           "type": "string",
           "default": "",
-          "description": "Optional OSS CAD Suite root used when launching external OpenHDL services"
+          "description": "Optional OSS CAD Suite root used when launching external OpenHDL services."
+        },
+        "openhdl.import.topModule": {
+          "type": "string",
+          "default": "",
+          "description": "Optional top entity/module used by workspace import. Leave empty for automatic detection."
+        },
+        "openhdl.import.exclude": {
+          "type": "string",
+          "default": "**/{.git,node_modules,dist,build,.cache,.venv}/**",
+          "description": "Glob excluded from HDL workspace import."
+        },
+        "openhdl.import.embedSources": {
+          "type": "boolean",
+          "default": true,
+          "description": "Embed source snapshots in .ohdl.json for offline navigation and safe round-trip export."
+        },
+        "openhdl.import.maxFiles": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Maximum number of HDL files read during workspace import."
+        },
+        "openhdl.navigation.followActiveEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reveal the matching OpenHDL design unit in the hierarchy when an HDL source editor becomes active."
         }
       }
-    }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "openhdl.refreshHierarchy",
+          "when": "view == openhdlHierarchy",
+          "group": "navigation@1"
+        },
+        {
+          "command": "openhdl.importWorkspace",
+          "when": "view == openhdlHierarchy",
+          "group": "navigation@2"
+        },
+        {
+          "command": "openhdl.autoLayout",
+          "when": "view == openhdlHierarchy && openhdl.diagramActive",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "openhdl.openCode",
+          "when": "view == openhdlHierarchy && viewItem =~ /openhdl\\.(module|instance|port|net)/",
+          "group": "inline@1"
+        },
+        {
+          "command": "openhdl.openDefinition",
+          "when": "view == openhdlHierarchy && viewItem == openhdl.instance",
+          "group": "inline@2"
+        },
+        {
+          "command": "openhdl.addComponentToDiagram",
+          "when": "view == openhdlComponents && viewItem == openhdl.component && openhdl.diagramActive",
+          "group": "inline@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "openhdl.showDiagramForActiveCode",
+          "when": "editorLangId == vhdl || editorLangId == verilog || editorLangId == systemverilog",
+          "group": "navigation@1"
+        },
+        {
+          "command": "openhdl.openDiagramFile",
+          "when": "resourceFilename =~ /.*\\.ohdl\\.json$/ && activeCustomEditorId != openhdl.diagram",
+          "group": "navigation@1"
+        },
+        {
+          "command": "openhdl.openCode",
+          "when": "activeCustomEditorId == openhdl.diagram",
+          "group": "navigation@1"
+        },
+        {
+          "command": "openhdl.autoLayout",
+          "when": "activeCustomEditorId == openhdl.diagram",
+          "group": "navigation@2"
+        },
+        {
+          "command": "openhdl.fitDiagram",
+          "when": "activeCustomEditorId == openhdl.diagram",
+          "group": "navigation@3"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "openhdl.showDiagramForActiveCode",
+          "when": "editorLangId == vhdl || editorLangId == verilog || editorLangId == systemverilog",
+          "group": "navigation@8"
+        },
+        {
+          "command": "openhdl.importCurrent",
+          "when": "editorLangId == vhdl || editorLangId == verilog || editorLangId == systemverilog",
+          "group": "navigation@9"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "openhdl.importWorkspace",
+          "when": "explorerResourceIsFolder",
+          "group": "navigation@8"
+        },
+        {
+          "command": "openhdl.openDiagramFile",
+          "when": "resourceFilename =~ /.*\\.ohdl\\.json$/",
+          "group": "navigation@8"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "openhdl.reimportWorkspace",
+          "when": "resourceFilename =~ /.*\\.ohdl\\.json$/",
+          "group": "navigation@8"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "openhdl.showDiagramForActiveCode",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorLangId == vhdl || editorLangId == verilog || editorLangId == systemverilog"
+      },
+      {
+        "command": "openhdl.openCode",
+        "key": "ctrl+alt+c",
+        "mac": "cmd+alt+c",
+        "when": "openhdl.diagramActive"
+      },
+      {
+        "command": "openhdl.focusHierarchy",
+        "key": "ctrl+alt+h",
+        "mac": "cmd+alt+h"
+      },
+      {
+        "command": "openhdl.autoLayout",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "openhdl.diagramActive"
+      }
+    ]
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
-    "package": "pnpm build && vsce package"
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node test/validate-extension.mjs",
+    "package": "pnpm build && pnpm test && vsce package",
+    "package:offline": "python3 scripts/package-offline-vsix.py"
   },
   "devDependencies": {
     "@types/vscode": "^1.96.0",
-    "esbuild": "^0.24.2",
     "@vscode/vsce": "^3.2.1",
     "typescript": "^5.7.3"
   }

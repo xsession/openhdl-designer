@@ -7,27 +7,32 @@ type Props = {
 };
 
 export function TruthEditor({ module, update }: Props) {
-  const table = module?.truthTables?.[0];
-
-  if (!module || !table) {
+  if (!module) {
     return <EmptyState text="Add a truth table from the library." />;
   }
 
-  const columns = [...table.inputs, ...table.outputs];
+  const table = module.truthTables?.[0];
+  if (!table) {
+    return <EmptyState text="Add a truth table from the library." />;
+  }
+
+  const currentModule: ModuleModel = module;
+  const currentTable: TruthTable = table;
+  const columns = [...currentTable.inputs, ...currentTable.outputs];
 
   function updateTable(nextTable: TruthTable) {
     update({
-      ...module,
-      truthTables: (module.truthTables ?? []).map((entry) =>
-        entry.id === table.id ? nextTable : entry,
-      ),
+      ...currentModule,
+      truthTables: currentModule.truthTables?.map((entry) =>
+        entry.id === currentTable.id ? nextTable : entry,
+      ) ?? [],
     });
   }
 
   function changeCell(rowId: string, column: string, value: string) {
     updateTable({
-      ...table,
-      rows: table.rows.map((row) =>
+      ...currentTable,
+      rows: currentTable.rows.map((row) =>
         row.id === rowId
           ? { ...row, values: { ...row.values, [column]: value } }
           : row,
@@ -46,7 +51,7 @@ export function TruthEditor({ module, update }: Props) {
           </tr>
         </thead>
         <tbody>
-          {table.rows.map((row) => (
+          {currentTable.rows.map((row) => (
             <tr key={row.id}>
               {columns.map((column) => (
                 <td key={`${row.id}-${column}`}>
@@ -65,8 +70,8 @@ export function TruthEditor({ module, update }: Props) {
       <button
         onClick={() =>
           updateTable({
-            ...table,
-            rows: [...table.rows, { id: createId(), values: {} }],
+            ...currentTable,
+            rows: [...currentTable.rows, { id: createId(), values: {} }],
           })
         }
       >

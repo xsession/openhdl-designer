@@ -1,0 +1,7 @@
+**/*.ts
+src/**
+test/**
+scripts/**
+tsconfig*.json
+**/*.map
+.vscodeignore

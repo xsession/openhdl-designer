@@ -1,0 +1,445 @@
+{
+  "profile": "VS Code custom editor Full HD 1920x1080 visual regression",
+  "metrics": {
+    "viewport": {
+      "width": 1920,
+      "height": 1080
+    },
+    "document": {
+      "scrollWidth": 1920,
+      "scrollHeight": 1080
+    },
+    "canvas": {
+      "x": 0,
+      "y": 44,
+      "left": 0,
+      "top": 44,
+      "right": 1628,
+      "bottom": 1056,
+      "width": 1628,
+      "height": 1012
+    },
+    "inspector": {
+      "x": 1628,
+      "y": 44,
+      "left": 1628,
+      "top": 44,
+      "right": 1920,
+      "bottom": 1056,
+      "width": 292,
+      "height": 1012
+    },
+    "nodes": [
+      {
+        "name": "clk",
+        "kind": "port",
+        "x": 139.02784729003906,
+        "y": 114,
+        "left": 139.02784729003906,
+        "top": 114,
+        "right": 284.7291259765625,
+        "bottom": 155.94430541992188,
+        "width": 145.70127868652344,
+        "height": 41.944305419921875,
+        "visible": true
+      },
+      {
+        "name": "reset_n",
+        "kind": "port",
+        "x": 139.02784729003906,
+        "y": 184.6430206298828,
+        "left": 139.02784729003906,
+        "top": 184.6430206298828,
+        "right": 284.7291259765625,
+        "bottom": 226.5873260498047,
+        "width": 145.70127868652344,
+        "height": 41.944305419921875,
+        "visible": true
+      },
+      {
+        "name": "uart_rx",
+        "kind": "port",
+        "x": 139.02784729003906,
+        "y": 255.2860565185547,
+        "left": 139.02784729003906,
+        "top": 255.2860565185547,
+        "right": 284.7291259765625,
+        "bottom": 297.2303466796875,
+        "width": 145.70127868652344,
+        "height": 41.94429016113281,
+        "visible": true
+      },
+      {
+        "name": "can_rx",
+        "kind": "port",
+        "x": 139.02784729003906,
+        "y": 325.9291076660156,
+        "left": 139.02784729003906,
+        "top": 325.9291076660156,
+        "right": 284.7291259765625,
+        "bottom": 367.8734130859375,
+        "width": 145.70127868652344,
+        "height": 41.944305419921875,
+        "visible": true
+      },
+      {
+        "name": "uart_tx",
+        "kind": "port",
+        "x": 1331.129150390625,
+        "y": 114,
+        "left": 1331.129150390625,
+        "top": 114,
+        "right": 1479.10693359375,
+        "bottom": 155.94430541992188,
+        "width": 147.977783203125,
+        "height": 41.944305419921875,
+        "visible": true
+      },
+      {
+        "name": "can_tx",
+        "kind": "port",
+        "x": 1331.129150390625,
+        "y": 184.6430206298828,
+        "left": 1331.129150390625,
+        "top": 184.6430206298828,
+        "right": 1476.830322265625,
+        "bottom": 226.5873260498047,
+        "width": 145.701171875,
+        "height": 41.944305419921875,
+        "visible": true
+      },
+      {
+        "name": "led",
+        "kind": "port",
+        "x": 1331.129150390625,
+        "y": 255.2860565185547,
+        "left": 1331.129150390625,
+        "top": 255.2860565185547,
+        "right": 1488.523681640625,
+        "bottom": 297.2303466796875,
+        "width": 157.39453125,
+        "height": 41.94429016113281,
+        "visible": true
+      },
+      {
+        "name": "u_div",
+        "kind": "instance",
+        "x": 525.35693359375,
+        "y": 118.41519165039062,
+        "left": 525.35693359375,
+        "top": 118.41519165039062,
+        "right": 784.473388671875,
+        "bottom": 228.794921875,
+        "width": 259.116455078125,
+        "height": 110.37973022460938,
+        "visible": true
+      },
+      {
+        "name": "u_uart",
+        "kind": "instance",
+        "x": 525.35693359375,
+        "y": 361.2506408691406,
+        "left": 525.35693359375,
+        "top": 361.2506408691406,
+        "right": 784.473388671875,
+        "bottom": 500.3291015625,
+        "width": 259.116455078125,
+        "height": 139.07846069335938,
+        "visible": true
+      },
+      {
+        "name": "u_can",
+        "kind": "instance",
+        "x": 525.35693359375,
+        "y": 604.0860595703125,
+        "left": 525.35693359375,
+        "top": 604.0860595703125,
+        "right": 834.4202880859375,
+        "bottom": 771.8632202148438,
+        "width": 309.0633544921875,
+        "height": 167.77716064453125,
+        "visible": true
+      },
+      {
+        "name": "u_filter",
+        "kind": "instance",
+        "x": 525.35693359375,
+        "y": 846.9214477539062,
+        "left": 525.35693359375,
+        "top": 846.9214477539062,
+        "right": 784.473388671875,
+        "bottom": 985.9999389648438,
+        "width": 259.116455078125,
+        "height": 139.0784912109375,
+        "visible": true
+      }
+    ],
+    "toolbar": [
+      {
+        "text": "\u2191",
+        "x": 8,
+        "y": 6.5,
+        "left": 8,
+        "top": 6.5,
+        "right": 38,
+        "bottom": 36.5,
+        "width": 30,
+        "height": 30
+      },
+      {
+        "text": "can_controller \u00b7 systemverilogclock_div \u00b7 systemverilogdebounce \u00b7 vhdlfilter_unit \u00b7 vhdlmixed_top \u00b7 systemveriloguart_legacy \u00b7 verilog",
+        "x": 44,
+        "y": 6.5,
+        "left": 44,
+        "top": 6.5,
+        "right": 275,
+        "bottom": 36.5,
+        "width": 231,
+        "height": 30
+      },
+      {
+        "text": "mixed_top",
+        "x": 281,
+        "y": 10.40625,
+        "left": 281,
+        "top": 10.40625,
+        "right": 348.984375,
+        "bottom": 32.59375,
+        "width": 67.984375,
+        "height": 22.1875
+      },
+      {
+        "text": "Select component\u2026can_controller \u00b7 workclock_div \u00b7 workdebounce \u00b7 workfilter_unit \u00b7 workmixed_top \u00b7 workuart_legacy \u00b7 work",
+        "x": 367.984375,
+        "y": 6.5,
+        "left": 367.984375,
+        "top": 6.5,
+        "right": 546.984375,
+        "bottom": 36.5,
+        "width": 179,
+        "height": 30
+      },
+      {
+        "text": "Add component",
+        "x": 552.984375,
+        "y": 6.5,
+        "left": 552.984375,
+        "top": 6.5,
+        "right": 664.0625,
+        "bottom": 36.5,
+        "width": 111.078125,
+        "height": 30
+      },
+      {
+        "text": "+ Input",
+        "x": 670.0625,
+        "y": 6.5,
+        "left": 670.0625,
+        "top": 6.5,
+        "right": 730.1875,
+        "bottom": 36.5,
+        "width": 60.125,
+        "height": 30
+      },
+      {
+        "text": "+ Output",
+        "x": 736.1875,
+        "y": 6.5,
+        "left": 736.1875,
+        "top": 6.5,
+        "right": 806.421875,
+        "bottom": 36.5,
+        "width": 70.234375,
+        "height": 30
+      },
+      {
+        "text": "Connect",
+        "x": 812.421875,
+        "y": 6.5,
+        "left": 812.421875,
+        "top": 6.5,
+        "right": 880.84375,
+        "bottom": 36.5,
+        "width": 68.421875,
+        "height": 30
+      },
+      {
+        "text": "Auto layout",
+        "x": 1592.15625,
+        "y": 6.5,
+        "left": 1592.15625,
+        "top": 6.5,
+        "right": 1677.203125,
+        "bottom": 36.5,
+        "width": 85.046875,
+        "height": 30
+      },
+      {
+        "text": "Fit",
+        "x": 1683.203125,
+        "y": 6.5,
+        "left": 1683.203125,
+        "top": 6.5,
+        "right": 1717.65625,
+        "bottom": 36.5,
+        "width": 34.453125,
+        "height": 30
+      },
+      {
+        "text": "Hierarchy",
+        "x": 1723.65625,
+        "y": 6.5,
+        "left": 1723.65625,
+        "top": 6.5,
+        "right": 1799.28125,
+        "bottom": 36.5,
+        "width": 75.625,
+        "height": 30
+      },
+      {
+        "text": "Code",
+        "x": 1805.28125,
+        "y": 6.5,
+        "left": 1805.28125,
+        "top": 6.5,
+        "right": 1856.359375,
+        "bottom": 36.5,
+        "width": 51.078125,
+        "height": 30
+      },
+      {
+        "text": "Save",
+        "x": 1862.359375,
+        "y": 6.5,
+        "left": 1862.359375,
+        "top": 6.5,
+        "right": 1912,
+        "bottom": 36.5,
+        "width": 49.640625,
+        "height": 30
+      }
+    ],
+    "nodeCount": 11,
+    "expected": 11,
+    "instanceNames": [
+      "u_div",
+      "u_uart",
+      "u_can",
+      "u_filter"
+    ],
+    "expectedNames": [
+      "u_can",
+      "u_div",
+      "u_filter",
+      "u_uart"
+    ],
+    "topPortHandleSides": {
+      "inputs": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "outputs": [
+        true,
+        true,
+        true
+      ]
+    },
+    "routes": {
+      "left": {
+        "count": 4,
+        "unique": 4,
+        "lanes": [
+          231,
+          261,
+          291,
+          321
+        ]
+      },
+      "right": {
+        "count": 2,
+        "unique": 2,
+        "lanes": [
+          1057,
+          1027
+        ]
+      },
+      "internal": {
+        "count": 0,
+        "unique": 0,
+        "lanes": []
+      }
+    },
+    "selectedStyle": {
+      "background": "color(srgb 0.131922 0.161098 0.184314)",
+      "border": "rgb(0, 127, 212)",
+      "shadow": "rgb(0, 127, 212) 0px 0px 0px 2px, rgba(0, 0, 0, 0.42) 0px 7px 20px 0px"
+    },
+    "bodyFont": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+    "ledCodeDriven": true,
+    "widthLabels": [
+      "8b",
+      "8b"
+    ]
+  },
+  "findings": [
+    {
+      "id": "theme-fallbacks",
+      "fixed": true,
+      "description": "Undefined VS Code theme variables previously caused serif text, transparent cards, and an invisible selected instance in the standalone/full-HD view."
+    },
+    {
+      "id": "port-handle-orientation",
+      "fixed": true,
+      "description": "Top-level port handles were on the outside edges, forcing wires to run through the port cards."
+    },
+    {
+      "id": "false-wire-shorts",
+      "fixed": true,
+      "description": "Independent nets shared the same vertical corridor and looked electrically shorted."
+    },
+    {
+      "id": "test-duplicate-instance",
+      "fixed": true,
+      "description": "The reference screenshot was captured after the interaction test added a second CAN instance, making the design look incorrect."
+    },
+    {
+      "id": "behavioral-output",
+      "fixed": true,
+      "description": "The LED output looked undriven even though it is assigned in an always_ff block."
+    },
+    {
+      "id": "ambiguous-width-label",
+      "fixed": true,
+      "description": "Bit counts were rendered as ranges such as [8], which is ambiguous; they are now shown as 8b."
+    }
+  ],
+  "checks": {
+    "no_horizontal_overflow": true,
+    "no_vertical_overflow": true,
+    "canvas_at_least_1300_wide": true,
+    "canvas_at_least_900_high": true,
+    "inspector_visible": true,
+    "expected_nodes_rendered": true,
+    "all_nodes_visible_after_fit": true,
+    "toolbar_inside_viewport": true,
+    "no_duplicate_instances_in_reference_view": true,
+    "top_inputs_connect_on_design_side": true,
+    "top_outputs_connect_on_design_side": true,
+    "independent_left_nets_use_distinct_lanes": true,
+    "independent_right_nets_use_distinct_lanes": true,
+    "selected_node_card_is_visible": true,
+    "uses_editor_ui_font_not_browser_serif": true,
+    "behavior_driven_led_is_marked": true,
+    "numeric_widths_are_unambiguous": true,
+    "instance_inspector_opens": true,
+    "add_component_enables_after_selection": true,
+    "component_add_updates_canvas": true,
+    "component_add_posts_edit": true,
+    "auto_layout_posts_edit": true,
+    "code_shortcut_posts_navigation": true,
+    "hierarchy_button_posts_navigation": true
+  },
+  "passed": true
+}

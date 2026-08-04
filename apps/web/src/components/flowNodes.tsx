@@ -1,4 +1,4 @@
-import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Handle, Position, type Node, type NodeProps, type NodeTypes } from "@xyflow/react";
 import type { Port } from "@openhdl/model";
 
 type BlockNodeData = {
@@ -11,7 +11,10 @@ type StateNodeData = {
   initial?: boolean;
 };
 
-function BlockNode({ data }: NodeProps<BlockNodeData>) {
+type BlockFlowNode = Node<BlockNodeData, "block">;
+type StateFlowNode = Node<StateNodeData, "state">;
+
+function BlockNode({ data }: NodeProps<BlockFlowNode>) {
   return (
     <div className="block-node">
       <b>{data.label}</b>
@@ -34,7 +37,7 @@ function BlockNode({ data }: NodeProps<BlockNodeData>) {
   );
 }
 
-function StateNode({ data }: NodeProps<StateNodeData>) {
+function StateNode({ data }: NodeProps<StateFlowNode>) {
   return (
     <div className={"state-node " + (data.initial ? "initial" : "")}>
       <Handle type="target" position={Position.Left} />
@@ -44,7 +47,7 @@ function StateNode({ data }: NodeProps<StateNodeData>) {
   );
 }
 
-export const nodeTypes = {
+export const nodeTypes: NodeTypes = {
   block: BlockNode,
   state: StateNode,
 };

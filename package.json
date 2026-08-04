@@ -9,7 +9,10 @@
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",
     "docker:up": "docker compose up --build",
-    "vscode:package": "pnpm --filter @openhdl/vscode package",
+    "vscode:build": "pnpm --filter openhdl-designer-vscode build",
+    "vscode:test": "pnpm --filter openhdl-designer-vscode test",
+    "vscode:package": "pnpm --filter openhdl-designer-vscode package",
+    "vscode:package:offline": "python3 apps/vscode/scripts/package-offline-vsix.py",
     "toolchain:install": "bash scripts/install-oss-cad-suite.sh",
     "toolchain:status": "curl -fsS http://127.0.0.1:4310/api/toolchains/oss-cad-suite"
   },

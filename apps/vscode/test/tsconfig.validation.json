@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "files": [
+    "vscode-shim.d.ts",
+    "../src/model.ts",
+    "../src/catalog.ts",
+    "../src/sourceNavigation.ts",
+    "../src/hierarchy.ts",
+    "../src/diagramEditor.ts",
+    "../src/extension.ts"
+  ]
+}

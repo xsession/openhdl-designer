@@ -1,11 +1,11 @@
 export type HDL = 'vhdl' | 'verilog' | 'systemverilog';
 export type Direction = 'input' | 'output' | 'inout';
-export type ModuleKind = 'block' | 'fsm' | 'truth-table' | 'text';
+export type ModuleKind = 'block' | 'fsm' | 'truth-table' | 'text' | 'blackbox';
 export interface Point { x: number; y: number }
 export interface SourceAnchor { file: string; start: number; end: number; line?: number; column?: number }
-export interface Generic { id: string; name: string; type: string; defaultValue?: string; description?: string }
+export interface Generic { id: string; name: string; type: string; defaultValue?: string; description?: string; anchor?: SourceAnchor }
 export interface Port { id: string; name: string; direction: Direction; type: string; width?: string; side?: 'left'|'right'|'top'|'bottom'; description?: string; defaultValue?: string; anchor?: SourceAnchor }
-export interface Instance { id: string; name: string; module: string; position: Point; ports: Port[]; parameters?: Record<string,string>; library?: string; anchor?: SourceAnchor }
+export interface Instance { id: string; name: string; module: string; position: Point; ports: Port[]; parameters?: Record<string,string>; connections?: Record<string,string>; library?: string; anchor?: SourceAnchor }
 export interface NetEndpoint { instanceId?: string; portId: string }
 export interface Net { id: string; name: string; type?: string; width?: string; from: NetEndpoint; to: NetEndpoint[]; waypoints?: Point[]; description?: string; anchor?: SourceAnchor }
 export interface State { id: string; name: string; position: Point; entry?: string; during?: string; exit?: string; initial?: boolean; final?: boolean }
@@ -14,12 +14,38 @@ export interface StateMachine { id: string; name: string; clock: string; reset?:
 export type TruthValue = '0'|'1'|'x'|'-'|string;
 export interface TruthTableRow { id: string; values: Record<string,TruthValue>; comment?: string }
 export interface TruthTable { id: string; name: string; inputs: string[]; outputs: string[]; rows: TruthTableRow[]; defaultOutputs?: Record<string,string> }
-export interface TextBlock { id: string; name: string; language: HDL; content: string; placement: 'declaration'|'architecture'|'concurrent'|'process' }
-export interface ModuleModel { schemaVersion: 2; id: string; name: string; library?: string; language: HDL; kind: ModuleKind; description?: string; generics?: Generic[]; ports: Port[]; instances: Instance[]; nets: Net[]; fsms?: StateMachine[]; truthTables?: TruthTable[]; textBlocks?: TextBlock[]; declarations?: string[]; sourceFiles?: string[]; position?: Point; anchor?: SourceAnchor }
+export interface TextBlock { id: string; name: string; language: HDL; content: string; placement: 'declaration'|'architecture'|'concurrent'|'process'; sourceAnchor?: SourceAnchor; sourceOriginalHash?: string; userModified?: boolean; generated?: boolean }
+export interface ImportedSource {
+  file: string;
+  language: HDL;
+  unitName: string;
+  unitKind: 'module'|'entity'|'architecture'|'package'|'blackbox';
+  ownership: 'linked'|'snapshot'|'generated';
+  originalHash: string;
+  declaration?: SourceAnchor;
+  body?: SourceAnchor;
+  architecture?: string;
+  library?: string;
+  parser?: string;
+  readOnly?: boolean;
+}
+export interface ModuleModel { schemaVersion: 2; id: string; name: string; library?: string; language: HDL; kind: ModuleKind; description?: string; generics?: Generic[]; ports: Port[]; instances: Instance[]; nets: Net[]; fsms?: StateMachine[]; truthTables?: TruthTable[]; textBlocks?: TextBlock[]; declarations?: string[]; sourceFiles?: string[]; position?: Point; anchor?: SourceAnchor; source?: ImportedSource; external?: boolean }
 export interface ToolchainConfig { command: string; args: string[]; cwd?: string; env?: Record<string,string>; kind?: 'lint'|'simulate'|'synthesize'|'program'|'custom' }
 export interface ProjectSettings { outputDirectory?: string; timescale?: string; defaultLanguage?: HDL; autoSave?: boolean; preserveGeneratedRegions?: boolean }
-export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number }
-export interface Diagnostic { severity: 'error'|'warning'|'info'; code: string; message: string; moduleId?: string; objectId?: string; file?: string; line?: number; column?: number }
+export interface SourceFileSnapshot { path: string; language: HDL; hash: string; size: number; content?: string; library?: string; generated?: boolean }
+export interface ProjectImportInfo {
+  importedAt: string;
+  importerVersion: string;
+  roots?: string[];
+  includeDirs?: string[];
+  defines?: Record<string,string>;
+  files: SourceFileSnapshot[];
+  topCandidates: string[];
+  selectedTop?: string;
+  embeddedSources: boolean;
+}
+export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string;file?:string;library?:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number; importInfo?: ProjectImportInfo }
+export interface Diagnostic { severity: 'error'|'warning'|'info'; code: string; message: string; moduleId?: string; objectId?: string; file?: string; line?: number; column?: number; detail?: string }
 
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 export const createId = uuid;
@@ -31,9 +57,12 @@ export const cloneProject = (p:ProjectModel):ProjectModel => JSON.parse(JSON.str
 
 export function migrateProject(raw:any):ProjectModel {
   if (!raw || typeof raw !== 'object') throw new Error('Project must be an object');
-  if (raw.schemaVersion === 2) return raw as ProjectModel;
+  if (raw.schemaVersion === 2) {
+    const modules=(raw.modules??[]).map((m:any)=>({...m,schemaVersion:2,generics:m.generics??[],ports:m.ports??[],instances:(m.instances??[]).map((i:any)=>({...i,connections:i.connections??{}})),nets:m.nets??[],fsms:m.fsms??[],truthTables:m.truthTables??[],textBlocks:m.textBlocks??[]}));
+    return {...raw,modules,revision:raw.revision??0,settings:raw.settings??{outputDirectory:'generated',defaultLanguage:'systemverilog',autoSave:true}} as ProjectModel;
+  }
   if (raw.schemaVersion === 1) {
-    const modules=(raw.modules??[]).map((m:any)=>({...m,schemaVersion:2,generics:m.generics??[],fsms:m.fsms??[],truthTables:(m.truthTables??[]).map((t:any)=>({...t,rows:(t.rows??[]).map((r:any)=>r.id?r:{id:uuid(),values:r})})),textBlocks:m.textBlocks??[]}));
+    const modules=(raw.modules??[]).map((m:any)=>({...m,schemaVersion:2,generics:m.generics??[],instances:(m.instances??[]).map((i:any)=>({...i,connections:i.connections??{}})),fsms:m.fsms??[],truthTables:(m.truthTables??[]).map((t:any)=>({...t,rows:(t.rows??[]).map((r:any)=>r.id?r:{id:uuid(),values:r})})),textBlocks:m.textBlocks??[]}));
     return {...raw,schemaVersion:2,modules,revision:raw.revision??0,settings:raw.settings??{outputDirectory:'generated',defaultLanguage:'systemverilog',autoSave:true}};
   }
   throw new Error(`Unsupported schemaVersion: ${String(raw.schemaVersion)}`);
@@ -44,7 +73,8 @@ export function validateProject(project:ProjectModel):Diagnostic[] {
   if(!project.name?.trim()) d.push({severity:'error',code:'PROJECT_NAME',message:'Project name is required'});
   for(const m of project.modules){
     if(ids.has(m.id)) d.push({severity:'error',code:'DUPLICATE_ID',message:`Duplicate module id ${m.id}`,moduleId:m.id}); ids.add(m.id);
-    if(names.has(m.name.toLowerCase())) d.push({severity:'error',code:'DUPLICATE_MODULE',message:`Duplicate module name ${m.name}`,moduleId:m.id}); names.add(m.name.toLowerCase());
+    const moduleKey=`${m.library??'work'}:${m.name}`.toLowerCase();
+    if(names.has(moduleKey)) d.push({severity:'error',code:'DUPLICATE_MODULE',message:`Duplicate module name ${m.name} in library ${m.library??'work'}`,moduleId:m.id}); names.add(moduleKey);
     if(!/^[A-Za-z_]\w*$/.test(m.name)) d.push({severity:'error',code:'INVALID_IDENTIFIER',message:`Invalid module identifier ${m.name}`,moduleId:m.id});
     const portNames=new Set<string>();
     for(const p of m.ports){ if(portNames.has(p.name.toLowerCase())) d.push({severity:'error',code:'DUPLICATE_PORT',message:`Duplicate port ${p.name}`,moduleId:m.id,objectId:p.id}); portNames.add(p.name.toLowerCase()); }

@@ -9,20 +9,26 @@ type Props = {
 };
 
 export function FsmEditor({ module, update }: Props) {
-  const fsm = module?.fsms?.[0];
-
-  if (!module || !fsm) {
+  if (!module) {
     return <EmptyState text="Add an FSM from the library." />;
   }
 
-  const nodes = fsm.states.map((state) => ({
+  const fsm = module.fsms?.[0];
+  if (!fsm) {
+    return <EmptyState text="Add an FSM from the library." />;
+  }
+
+  const currentModule: ModuleModel = module;
+  const currentFsm: StateMachine = fsm;
+
+  const nodes = currentFsm.states.map((state) => ({
     id: state.id,
     type: "state",
     position: state.position,
     data: { label: state.name, initial: state.initial },
   }));
 
-  const edges = fsm.transitions.map((transition) => ({
+  const edges = currentFsm.transitions.map((transition) => ({
     id: transition.id,
     source: transition.from,
     target: transition.to,
@@ -31,10 +37,10 @@ export function FsmEditor({ module, update }: Props) {
 
   function updateFsm(nextFsm: StateMachine) {
     update({
-      ...module,
-      fsms: (module.fsms ?? []).map((entry) =>
-        entry.id === fsm.id ? nextFsm : entry,
-      ),
+      ...currentModule,
+      fsms: currentModule.fsms?.map((entry) =>
+        entry.id === currentFsm.id ? nextFsm : entry,
+      ) ?? [],
     });
   }
 
@@ -45,17 +51,17 @@ export function FsmEditor({ module, update }: Props) {
         <Controls />
       </ReactFlow>
       <div className="panel">
-        <h3>{fsm.name}</h3>
+        <h3>{currentFsm.name}</h3>
         <button
           onClick={() =>
             updateFsm({
-              ...fsm,
+              ...currentFsm,
               states: [
-                ...fsm.states,
+                ...currentFsm.states,
                 {
                   id: createId(),
-                  name: `STATE_${fsm.states.length}`,
-                  position: { x: 100 + fsm.states.length * 140, y: 260 },
+                  name: `STATE_${currentFsm.states.length}`,
+                  position: { x: 100 + currentFsm.states.length * 140, y: 260 },
                 },
               ],
             })
@@ -63,14 +69,14 @@ export function FsmEditor({ module, update }: Props) {
         >
           + State
         </button>
-        {fsm.transitions.map((transition) => (
+        {currentFsm.transitions.map((transition) => (
           <input
             key={transition.id}
             value={transition.condition ?? ""}
             onChange={(event) =>
               updateFsm({
-                ...fsm,
-                transitions: fsm.transitions.map((entry) =>
+                ...currentFsm,
+                transitions: currentFsm.transitions.map((entry) =>
                   entry.id === transition.id
                     ? { ...entry, condition: event.target.value }
                     : entry,
@@ -80,16 +86,16 @@ export function FsmEditor({ module, update }: Props) {
           />
         ))}
         <button
-          disabled={fsm.states.length < 2}
+          disabled={currentFsm.states.length < 2}
           onClick={() =>
             updateFsm({
-              ...fsm,
+              ...currentFsm,
               transitions: [
-                ...fsm.transitions,
+                ...currentFsm.transitions,
                 {
                   id: createId(),
-                  from: fsm.states[0]!.id,
-                  to: fsm.states[1]!.id,
+                  from: currentFsm.states[0]!.id,
+                  to: currentFsm.states[1]!.id,
                   condition: "1'b1",
                 },
               ],
