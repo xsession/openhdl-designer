@@ -1,7 +1,7 @@
 {
   "name": "openhdl-designer",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "corepack pnpm --parallel --filter @openhdl/server --filter @openhdl/web dev",

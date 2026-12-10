@@ -21,6 +21,8 @@ Workbench
 - Undo/redo, light and dark theme, messages dock, local autosave, server-side projects
 
 Flows (with OSS CAD Suite)
+- Debug sessions: emulator (decoded iCE40 image, ECP5 image through fpga_emulator, or the generated HDL, as a stepped co-process with live pins and waves) and hardware (openFPGALoader, cable and serial port detection)
+- Debug probe: generated serial bridge around the top unit to read pins and force inputs on the device
 - Simulation: Icarus Verilog, Verilator
 - Elaboration and synthesis: Yosys for iCE40, ECP5, Gowin, Xilinx, Intel families
 - Place and route and bitstream: nextpnr and icepack/ecppack for iCE40 and ECP5
@@ -33,6 +35,11 @@ Other
 
 ## Limits
 
+- The hardware target was written against openFPGALoader and the probe protocol and checked in simulation; no board was programmed during development
+- The probe reaches the pins of the top unit only: no internal signals, no register access, no trigger or capture memory
+- The emulator is an event simulator: small designs run at about a hundredth of real time, and it has no analogue or timing model
+- The image model covers iCE40 logic, carry, registers and block RAM; PLLs and other hard blocks fall back to the HDL model
+- The serial link of the probe uses `stty` and a device file, so it works on Linux and macOS, not on Windows
 - VHDL is generated, but the simulation and synthesis flows run the SystemVerilog output only
 - IP-XACT documents are not validated against the schema; vendor extensions, views, generators chains and configurable elements are not kept
 - The register bank ignores byte strobes: a write stores the whole register

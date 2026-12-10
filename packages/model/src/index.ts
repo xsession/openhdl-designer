@@ -2,6 +2,8 @@ export * from './component.js';
 export * from './stdBuses.js';
 export * from './checks.js';
 export * from './demo.js';
+export * from './debug.js';
+import type { DebugSetup } from './debug.js';
 import type {BusDefinition,BusInterface,MemoryMap,AddressSpace,Interconnection,FileSet,DesignColumn,Vlnv,Constraints,SimulationSetup} from './component.js';
 export type HDL = 'vhdl' | 'verilog' | 'systemverilog';
 export type Direction = 'input' | 'output' | 'inout';
@@ -49,7 +51,7 @@ export interface ProjectImportInfo {
   selectedTop?: string;
   embeddedSources: boolean;
 }
-export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string;file?:string;library?:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number; importInfo?: ProjectImportInfo; busDefinitions?: BusDefinition[]; constraints?: Constraints; simulation?: SimulationSetup }
+export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string;file?:string;library?:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number; importInfo?: ProjectImportInfo; busDefinitions?: BusDefinition[]; constraints?: Constraints; simulation?: SimulationSetup ; debug?: DebugSetup }
 export interface Diagnostic { severity: 'error'|'warning'|'info'; code: string; message: string; moduleId?: string; objectId?: string; file?: string; line?: number; column?: number; detail?: string }
 
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;

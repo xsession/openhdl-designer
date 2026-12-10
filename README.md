@@ -4,7 +4,7 @@ OpenHDL Designer is an offline, local-first graphical HDL visualizer, editor and
 
 ## Working features
 
-The workbench has nine workspaces on one project file:
+The workbench has ten workspaces on one project file:
 
 - **Project**: overview, device, top unit, checks at a glance
 - **Library**: every component and bus definition by vendor, library, name and version (VLNV); IP-XACT import and export
@@ -15,6 +15,7 @@ The workbench has nine workspaces on one project file:
 - **HDL**: the generated SystemVerilog, Verilog or VHDL, register banks, C headers, register pages, constraints and IP-XACT
 - **Simulation**: generated testbench, Icarus Verilog or Verilator run, structure and objects panes, wave window with cursor, marker, radix and edge stepping, transcript
 - **Build**: analysis, synthesis (Yosys), place and route (nextpnr for iCE40 and ECP5), bitstream; flow summary, resource usage, Fmax, netlist viewer, messages
+- **Debug**: one design on two targets. A switch in the toolbar chooses the **emulator** or the **physical FPGA**; Launch (F5) builds, then starts the emulator or loads the device with openFPGALoader. Both show the pins live and let inputs be driven; switching while a session runs moves the design to the other target
 
 Also:
 
@@ -49,6 +50,23 @@ OPENHDL_HOST=127.0.0.1 OPENHDL_PORT=4310 pnpm start
 
 `OPENHDL_DATA` is the project folder (default `./data`), `OPENHDL_WEB` the built UI, `OSS_CAD_SUITE_ROOT` the
 tool suite. `?workspace=Design` and `?theme=dark` in the address choose the first view.
+
+## Debug targets
+
+| | Emulator | Hardware |
+| --- | --- | --- |
+| What runs | The built bitstream, decoded back to a model (iCE40 with Project IceStorm; ECP5 through the Trellis reader of `fpga_emulator` when `FPGA_EMULATOR_HOME` points at its `FPGA-Emulation-Pilot` folder), or the generated HDL | The built bitstream, loaded with openFPGALoader (SRAM, or flash when chosen) |
+| Pins | Read and driven directly | Through the debug probe |
+| Waves | Recorded from launch on | None |
+| Time | Simulated, in steps | Real |
+
+The **debug probe** is a generated serial bridge wrapped around the top unit (`debug/<top>_dbg.sv`, the synthesis top
+when the probe is on). It needs a clock constraint and two pins, `dbg_rx` and `dbg_tx`, assigned in **Pins**. The
+host reads a snapshot of the pins and forces inputs over a serial port at 115200 baud by default. Without the probe
+the device still runs the design; its pins are then not visible from the PC.
+
+The image model for the emulator shows the pads; the HDL model shows every signal. Devices without an image reader
+run the HDL model.
 
 ## Tests
 

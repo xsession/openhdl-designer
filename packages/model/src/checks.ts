@@ -1,3 +1,4 @@
+import { physicalPorts, probeEnabled, probeLayout, PROBE_RX, PROBE_TX } from './debug.js';
 // Integrity checks for the component data: bus interfaces, memory maps, interconnections, pins.
 import type { Diagnostic, Direction, ModuleModel, ProjectModel } from './index.js';
 import { parseNumber, vlnvKey, type BusDefinition, type BusInterface, type InterfaceMode, type InterfaceRef, type LogicalDirection, type MemoryMap } from './component.js';
@@ -126,7 +127,7 @@ export function checkConstraints(project: ProjectModel): Diagnostic[] {
   const locations = new Map<string, string>();
   for (const pin of pins) {
     const base = pin.port.replace(/\[\d+\]$/, '');
-    if (top && !top.ports.some(port => port.name === base)) d.push({ severity: 'warning', code: 'PIN_UNKNOWN_PORT', message: `Pin assignment for ${pin.port}: ${top.name} has no such port`, moduleId: top.id });
+    if (top && !physicalPorts(project).some(port => port.name === base)) d.push({ severity: 'warning', code: 'PIN_UNKNOWN_PORT', message: `Pin assignment for ${pin.port}: ${top.name} has no such port`, moduleId: top.id });
     if (!pin.location) continue;
     const other = locations.get(pin.location.toUpperCase());
     if (other) d.push({ severity: 'error', code: 'PIN_DUPLICATE_LOCATION', message: `Pin ${pin.location} is assigned to both ${other} and ${pin.port}`, moduleId: top?.id });
@@ -135,6 +136,11 @@ export function checkConstraints(project: ProjectModel): Diagnostic[] {
   for (const clock of project.constraints?.clocks ?? []) {
     if (top && !top.ports.some(port => port.name === clock.port)) d.push({ severity: 'warning', code: 'CLOCK_UNKNOWN_PORT', message: `Clock ${clock.name}: ${top.name} has no port ${clock.port}`, moduleId: top.id });
     if (!(clock.periodNs > 0)) d.push({ severity: 'error', code: 'CLOCK_PERIOD', message: `Clock ${clock.name} needs a positive period` });
+  }
+  if (probeEnabled(project)) {
+    const layout = probeLayout(project);
+    if (!layout.clock) d.push({ severity: 'error', code: 'PROBE_CLOCK', message: 'The debug probe needs a clock: add a clock constraint for a port of the top unit', moduleId: top?.id });
+    for (const name of [PROBE_RX, PROBE_TX]) if (project.constraints?.device && !pins.some(pin => pin.port === name && pin.location)) d.push({ severity: 'warning', code: 'PROBE_PIN', message: `The debug probe line ${name} has no pin location`, moduleId: top?.id });
   }
   return d;
 }

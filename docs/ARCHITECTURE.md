@@ -36,3 +36,14 @@ The `.ohdl.json` model is the source of truth. Generated HDL is deterministic. U
 
 The server starts tools without a shell, with a time limit, inside the project's work folder. It listens on
 `OPENHDL_HOST` (default all interfaces; use `127.0.0.1` on a desktop).
+
+## Debug sessions
+
+`apps/server/src/debug.ts` keeps one session at a time. Both targets answer the same calls (`/api/debug/start`,
+`step`, `force`, `wave`, `stop`) with the same state: pins with their values and which of them can be driven.
+
+- Emulator: the model (decoded image or generated HDL) is compiled with a command bench and runs as a `vvp`
+  co-process. Commands on its standard input advance simulated time, set inputs and flush the wave file.
+- Hardware: the build's image is loaded with openFPGALoader; the probe's serial line is set up with `stty` and
+  spoken to as a file. The layout of the probe (`probeLayout` in `packages/model`) is shared by the generator
+  and the host, and the probe reports its counts so a stale image is noticed.

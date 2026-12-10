@@ -4,6 +4,9 @@ export * from './interconnect.js';
 export * from './registers.js';
 export * from './testbench.js';
 export * from './constraints.js';
+export * from './probe.js';
+import { generateProbe } from './probe.js';
+import { probeEnabled, probeTopName } from '@openhdl/model';
 import {expandInterconnections} from './interconnect.js';
 import {generateRegisterBank,generateCHeader,generateRegisterDoc} from './registers.js';
 import {constraintFilesFor} from './constraints.js';
@@ -75,6 +78,7 @@ export function generateProject(project:ProjectModel):Record<string,string>{
   out[`include/${m.name}_regs.h`]=generateCHeader(m);out[`doc/${m.name}_registers.md`]=generateRegisterDoc(m);
  }
  for(const [name,text] of Object.entries(constraintFilesFor(project)))out[`constraints/${name}`]=text;
+ if(probeEnabled(project)){const probe=generateProbe(project);if(probe)out[`debug/${probeTopName(project)}.sv`]=probe;}
  return out}
 /** The bus front end of a register bank: the bus of the slave interface that points at the map. */
 export function registerBusOf(m:ModuleModel,mapName:string){const type=(m.busInterfaces??[]).find(i=>i.memoryMapRef===mapName)?.busType??'';const name=type.split(':')[2];return (['apb4','axi4lite','wishbone','avalon_mm'] as const).find(b=>b===name)??'apb4'}

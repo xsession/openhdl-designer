@@ -51,7 +51,7 @@ export function parseVcd(source: string): WaveData {
     else if (t === '$var') {
       const [kind, width, id, ...rest] = until();
       const scope = stack[stack.length - 1];
-      const name = rest.join('');
+      const name = rest.join('').replace(/^\\/, '');      // an escaped identifier keeps its name without the backslash
       const w = Math.max(1, Number(width) || 1);
       if (!byId.has(id)) byId.set(id, { times: [], values: [], width: w });
       const shared = byId.get(id)!;

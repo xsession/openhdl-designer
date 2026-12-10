@@ -1,6 +1,6 @@
 // The pin planner: device and package, a top view of the package, and the assignment table.
 import { useEffect, useMemo, useState } from "react";
-import { getTopModule, parseNumber, type ClockConstraint, type Constraints, type PinAssignment, type ProjectModel } from "@openhdl/model";
+import { getTopModule, parseNumber, type ClockConstraint, type Constraints, type PinAssignment, type ProjectModel, physicalPorts } from "@openhdl/model";
 import { constraintFormats, generateConstraints, parsePinFile, type ConstraintFormat } from "@openhdl/hdl";
 import { api } from "../lib/api";
 import { download, pickFiles } from "../lib/files";
@@ -92,10 +92,10 @@ export function PinPlanner({ project, setProject, onStatus }: Props) {
     return () => { live = false; };
   }, [known?.family, part?.part, device.package]);
 
-  const signals = useMemo(() => (top?.ports ?? []).flatMap((p) => {
+  const signals = useMemo(() => physicalPorts(project).flatMap((p) => {
     const width = /^\d+$/.test(p.width ?? "") ? parseNumber(p.width) : 1;
     return width > 1 ? Array.from({ length: width }, (_, i) => ({ name: `${p.name}[${i}]`, direction: p.direction })) : [{ name: p.name, direction: p.direction }];
-  }), [top]);
+  }), [top, project.debug?.probe?.enabled]);
   const byPort = new Map(constraints.pins.map((p) => [p.port, p]));
   const assigned = new Map(constraints.pins.filter((p) => p.location).map((p) => [p.location!.toUpperCase(), p.port]));
   const assign = (port: string, patch: Partial<PinAssignment>) => {

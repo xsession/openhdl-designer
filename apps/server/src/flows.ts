@@ -3,16 +3,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { generateProject, generateTestbench, simulationDefaults, testbenchName, generatePcf, generateLpf } from '@openhdl/hdl';
-import { getTopModule, type ProjectModel } from '@openhdl/model';
+import { getTopModule, type ProjectModel, synthesisTop } from '@openhdl/model';
 import { suiteEnvironment } from './ossCadSuite.js';
 
 export interface StageResult { stage: string; command: string; ok: boolean; exitCode: number | null; output: string; durationMs: number; skipped?: string }
 
-function run(stage: string, command: string, args: string[], cwd: string, timeoutMs: number): Promise<StageResult> {
+export function run(stage: string, command: string, args: string[], cwd: string, timeoutMs: number, keep = 200_000): Promise<StageResult> {
   return new Promise(resolve => {
     const started = Date.now();
     let output = '';
-    const done = (ok: boolean, exitCode: number | null) => resolve({ stage, command: [command, ...args].join(' '), ok, exitCode, output: output.slice(-200_000), durationMs: Date.now() - started });
+    const done = (ok: boolean, exitCode: number | null) => resolve({ stage, command: [command, ...args].join(' '), ok, exitCode, output: output.slice(-keep), durationMs: Date.now() - started });
     let child;
     try { child = spawn(command, args, { cwd, env: suiteEnvironment(process.env), shell: false }); }
     catch (e) { output = String(e); return done(false, -1); }
@@ -24,7 +24,7 @@ function run(stage: string, command: string, args: string[], cwd: string, timeou
   });
 }
 
-async function writeTree(dir: string, files: Record<string, string>) {
+export async function writeTree(dir: string, files: Record<string, string>) {
   await fs.rm(dir, { recursive: true, force: true });
   for (const [name, text] of Object.entries(files)) {
     const target = path.join(dir, name);
@@ -32,8 +32,8 @@ async function writeTree(dir: string, files: Record<string, string>) {
     await fs.writeFile(target, text);
   }
 }
-const workName = (project: ProjectModel) => project.name.replace(/[^A-Za-z0-9_.-]/g, '_') || 'project';
-const hdlSources = (files: Record<string, string>) => Object.keys(files).filter(f => /\.(sv|v)$/.test(f));
+export const workName = (project: ProjectModel) => project.name.replace(/[^A-Za-z0-9_.-]/g, '_') || 'project';
+export const hdlSources = (files: Record<string, string>) => Object.keys(files).filter(f => /\.(sv|v)$/.test(f));
 
 export interface SimulationResult { ok: boolean; stages: StageResult[]; vcd?: string; vcdTruncated?: boolean; directory: string; testbench: string }
 
@@ -79,7 +79,7 @@ export function familyFlow(family: string): FamilyFlow {
   const f = family.toLowerCase();
   if (/ice40/.test(f)) return {
     synth: ['synth_ice40', '-top'],
-    pnr: p => { const d = p.constraints?.device; return d?.part && d.package ? { tool: 'nextpnr-ice40', args: [`--${d.part.toLowerCase()}`, '--package', d.package.toLowerCase(), '--json', 'synth.json', '--pcf', 'pins.pcf', '--pcf-allow-unconstrained', '--asc', 'design.asc', '--report', 'pnr.json'], constraint: ['pins.pcf', generatePcf(p)], pack: ['icepack', ['design.asc', 'design.bin']] } : undefined; },
+    pnr: p => { const d = p.constraints?.device; return d?.part && d.package ? { tool: 'nextpnr-ice40', args: [`--${d.part.toLowerCase()}`, '--package', d.package.toLowerCase(), '--json', 'synth.json', '--pcf', 'pins.pcf', '--pcf-allow-unconstrained', '--asc', 'design.asc', '--report', 'pnr.json', '--write', 'routed.json'], constraint: ['pins.pcf', generatePcf(p)], pack: ['icepack', ['design.asc', 'design.bin']] } : undefined; },
   };
   if (/ecp5/.test(f)) return {
     synth: ['synth_ecp5', '-top'],
@@ -106,8 +106,9 @@ export interface SynthesisResult {
 const jsonIn = (text: string) => { const a = text.indexOf('{'), b = text.lastIndexOf('}'); return a >= 0 && b > a ? JSON.parse(text.slice(a, b + 1)) : undefined; };
 
 export async function synthesize(project: ProjectModel, workRoot: string, options: { placeAndRoute?: boolean; timeoutMs?: number } = {}): Promise<SynthesisResult> {
-  const top = getTopModule(project);
-  if (!top) throw new Error('The project has no top module');
+  const design = getTopModule(project);
+  if (!design) throw new Error('The project has no top module');
+  const top = { name: synthesisTop(project) };           // the probe wrapper when the debug probe is on
   const timeout = options.timeoutMs ?? 300_000;
   const family = project.constraints?.device?.family ?? 'generic';
   const flow = familyFlow(family);
@@ -128,9 +129,9 @@ export async function synthesize(project: ProjectModel, workRoot: string, option
   if (!stages[1].ok) return result;
   try {
     const stat = jsonIn(await fs.readFile(path.join(dir, 'stat.json'), 'utf8'));
-    const design = stat?.design ?? stat?.modules?.[`\\${top.name}`] ?? stat;
-    result.cells = Object.fromEntries(Object.entries<any>(design?.num_cells_by_type ?? {}).map(([k, v]) => [k.replace(/^\\/, ''), Number(v)]));
-    result.cellCount = Number(design?.num_cells ?? 0); result.wires = Number(design?.num_wires ?? 0);
+    const counted = stat?.design ?? stat?.modules?.[`\\${top.name}`] ?? stat;
+    result.cells = Object.fromEntries(Object.entries<any>(counted?.num_cells_by_type ?? {}).map(([k, v]) => [k.replace(/^\\/, ''), Number(v)]));
+    result.cellCount = Number(counted?.num_cells ?? 0); result.wires = Number(counted?.num_wires ?? 0);
   } catch { /* no statistics */ }
   const pnr = options.placeAndRoute === false ? undefined : flow.pnr?.(project);
   if (!pnr) { stages.push({ stage: 'place and route', command: '', ok: true, exitCode: null, output: '', durationMs: 0, skipped: flow.pnr ? 'Choose a device part and package to place and route.' : `No open place and route tool is driven for ${family}; use the exported constraints in the vendor tool.` }); result.ok = true; return result; }

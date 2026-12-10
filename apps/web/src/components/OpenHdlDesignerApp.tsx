@@ -16,6 +16,7 @@ import { LibraryTree, LibraryView } from "./LibraryView";
 import { MemoryDesigner } from "./MemoryDesigner";
 import { PinPlanner } from "./PinPlanner";
 import { SimulationView } from "./SimulationView";
+import { DebugView, TargetSwitch } from "./DebugView";
 import { TruthEditor } from "./TruthEditor";
 import { Empty, Icon, Tabs, ToolButton } from "./ui";
 
@@ -23,7 +24,7 @@ const workspaces = [
   { id: "Project", icon: "project", hint: "Summary and settings" }, { id: "Library", icon: "library", hint: "Components and bus definitions" },
   { id: "Component", icon: "component", hint: "Ports, bus interfaces, memory maps" }, { id: "Design", icon: "design", hint: "Block diagram, state machines, tables" },
   { id: "Memory", icon: "memory", hint: "Address spaces and register maps" }, { id: "Pins", icon: "pins", hint: "Device, pins and clocks" },
-  { id: "HDL", icon: "hdl", hint: "Generated files" }, { id: "Simulation", icon: "simulation", hint: "Testbench and waveforms" }, { id: "Build", icon: "build", hint: "Synthesis, place and route" },
+  { id: "HDL", icon: "hdl", hint: "Generated files" }, { id: "Simulation", icon: "simulation", hint: "Testbench and waveforms" }, { id: "Build", icon: "build", hint: "Synthesis, place and route" }, { id: "Debug", icon: "chip", hint: "Run on the emulator or on the device" },
 ] as const;
 type Workspace = (typeof workspaces)[number]["id"];
 type DesignTab = "Diagram" | "State machine" | "Truth table";
@@ -36,6 +37,8 @@ export default function OpenHdlDesignerApp() {
   const project = history.value, setProject = history.set;
   const [selectedModuleId, setSelectedModuleId] = useState(() => getTopModule(project)?.id);
   const [workspace, setWorkspace] = useState<Workspace>(() => (new URLSearchParams(location.search).get("workspace") as Workspace) || "Design");
+  const [launchRequest, setLaunchRequest] = useState(0);
+  const startDebugging = () => { setWorkspace("Debug"); setLaunchRequest((n) => n + 1); };
   const [designTab, setDesignTab] = useState<DesignTab>("Diagram");
   const [selection, setSelection] = useState<DesignSelection>();
   const [status, setStatus] = useState("Ready");
@@ -69,6 +72,7 @@ export default function OpenHdlDesignerApp() {
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
       else if (mod && !typing && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo(); }
       else if (mod && !typing && e.key.toLowerCase() === "y") { e.preventDefault(); history.redo(); }
+      else if (e.key === "F5") { e.preventDefault(); startDebugging(); }
       else if (e.key === "Escape") setMenu(undefined);
     };
     window.addEventListener("keydown", key);
@@ -124,7 +128,7 @@ export default function OpenHdlDesignerApp() {
       { label: panels.bottom ? "Hide messages" : "Show messages", run: () => setPanels((p) => ({ ...p, bottom: !p.bottom })) }, null, { label: theme === "light" ? "Dark theme" : "Light theme", run: () => setTheme(theme === "light" ? "dark" : "light") },
     ] },
     { title: "Processing", items: [{ label: "Check design integrity", run: () => { setPanels((p) => ({ ...p, bottom: true })); setBottomTab("Messages"); say(`${counts.error} errors, ${counts.warning} warnings, ${counts.info} notes`); } },
-      { label: "Generate HDL", run: () => setWorkspace("HDL") }, { label: "Simulate", run: () => setWorkspace("Simulation") }, { label: "Compile", run: () => setWorkspace("Build") }] },
+      { label: "Generate HDL", run: () => setWorkspace("HDL") }, { label: "Simulate", run: () => setWorkspace("Simulation") }, { label: "Compile", run: () => setWorkspace("Build") }, { label: "Start debugging (F5)", run: startDebugging }] },
   ];
   const showInspector = workspace === "Design" && designTab === "Diagram" && panels.right;
   const shell = `workbench${panels.left ? "" : " no-left"}${showInspector ? "" : " no-right"}${panels.bottom ? "" : " no-bottom"}`;
@@ -158,6 +162,9 @@ export default function OpenHdlDesignerApp() {
         <ToolButton icon="simulation" text label="Simulate" onClick={() => setWorkspace("Simulation")} />
         <ToolButton icon="build" text label="Compile" onClick={() => setWorkspace("Build")} />
         <span className="sep" />
+        <TargetSwitch target={project.debug?.target ?? "emulator"} onChange={(target) => { setProject((p) => ({ ...p, debug: { ...p.debug, target } })); setWorkspace("Debug"); }} />
+        <ToolButton icon="play" text label="Debug" onClick={startDebugging} />
+        <span className="sep" />
         <label className="project-name">Project<input value={project.name} onChange={(e) => setProject((p) => ({ ...p, name: e.target.value }))} aria-label="Project name" /></label>
         <label className="project-path">File<input className="mono" value={projectPath} onChange={(e) => setProjectPath(e.target.value)} aria-label="Project file" /></label>
         <span className="grow" />
@@ -174,7 +181,7 @@ export default function OpenHdlDesignerApp() {
         <aside className="dock dock-left">
           <header className="dock-title"><strong>Project navigator</strong><span className="dock-actions"><ToolButton icon="plus" label="New component" onClick={addModule} /></span></header>
           <Tabs small items={["Hierarchy", "Library"] as const} value={navMode} onChange={setNavMode} />
-          <div className="dock-scroll"><LibraryTree project={project} mode={navMode} selectedId={module?.id} onSelect={(id) => { setSelectedModuleId(id); setSelection(undefined); if (["Project", "Library", "Pins", "Simulation", "Build"].includes(workspace)) setWorkspace("Component"); }} /></div>
+          <div className="dock-scroll"><LibraryTree project={project} mode={navMode} selectedId={module?.id} onSelect={(id) => { setSelectedModuleId(id); setSelection(undefined); if (["Project", "Library", "Pins", "Simulation", "Build", "Debug"].includes(workspace)) setWorkspace("Component"); }} /></div>
         </aside>
       )}
 
@@ -198,6 +205,7 @@ export default function OpenHdlDesignerApp() {
           {workspace === "Pins" && <PinPlanner project={project} setProject={setProject} onStatus={setStatus} />}
           {workspace === "HDL" && <HdlView project={project} module={module} onExport={() => void exportFiles()} />}
           {workspace === "Simulation" && <SimulationView project={project} setProject={setProject} onStatus={setStatus} onLog={appendLog} />}
+          {workspace === "Debug" && <DebugView project={project} setProject={setProject} onStatus={setStatus} onLog={appendLog} launchRequest={launchRequest} onLaunchHandled={() => setLaunchRequest(0)} />}
           {workspace === "Build" && <BuildView project={project} onStatus={setStatus} onLog={appendLog} onProblems={setToolMessages} />}
         </div>
       </section>

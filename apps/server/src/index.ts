@@ -8,6 +8,7 @@ import {analyzeProject, generate, generateProject, importHDLProject, parseModule
 import {migrateProject, type ProjectModel} from '@openhdl/model';
 import {detectSuite,suiteEnvironment,OSS_TOOLS} from './ossCadSuite.js';
 import {simulate,synthesize} from './flows.js';
+import {listTargets,startDebug,stepDebug,forceDebug,waveDebug,stopDebug,stopAllDebug} from './debug.js';
 import {listDevices,devicePins} from './devices.js';
 import {exportLibrary,importDocuments} from '@openhdl/ipxact';
 
@@ -20,7 +21,7 @@ const safe=(p:string)=>{const r=path.resolve(root,p||'.');if(r!==root&&!r.starts
 const jsonFile=(p:string)=>p.endsWith('.ohdl.json')?p:`${p}.ohdl.json`;
 const importRoots=[root,...(process.env.OPENHDL_IMPORT_ROOTS??'').split(path.delimiter).map(value=>value.trim()).filter(Boolean).map(value=>path.resolve(value))];
 
-app.get('/api/health',async()=>({ok:true,mode:'offline',version:'0.6.0',dataRoot:root,toolchain:(await detectSuite()).provider}));
+app.get('/api/health',async()=>({ok:true,mode:'offline',version:'0.7.0',dataRoot:root,toolchain:(await detectSuite()).provider}));
 app.get('/api/toolchains/oss-cad-suite',async()=>detectSuite());
 app.post('/api/hdl/generate',async(req)=>{const b=req.body as any;return{source:generate(b.module,b.project?migrateProject(b.project):undefined)}});
 app.post('/api/hdl/generate-project',async(req)=>({files:generateProject(migrateProject((req.body as any).project))}));
@@ -38,6 +39,12 @@ app.post('/api/export',async(req)=>{const b=req.body as any;const project=migrat
 const workRoot=path.join(root,'.work');
 app.post('/api/sim/run',async(req)=>{const b=req.body as any;return simulate(migrateProject(b.project),workRoot,Number(b.timeoutMs??120000))});
 app.post('/api/synth/run',async(req)=>{const b=req.body as any;return synthesize(migrateProject(b.project),workRoot,{placeAndRoute:b.placeAndRoute!==false,timeoutMs:Number(b.timeoutMs??300000)})});
+app.get('/api/debug/targets',async()=>listTargets());
+app.post('/api/debug/start',async(req)=>{const b=req.body as any;const project=migrateProject(b.project);return startDebug(project,workRoot,b.target==='hardware'?'hardware':'emulator')});
+app.post('/api/debug/step',async(req,reply)=>{const b=req.body as any;try{return await stepDebug(String(b.id),Number(b.ns??0))}catch(e){return reply.code(409).send({error:(e as Error).message})}});
+app.post('/api/debug/force',async(req,reply)=>{const b=req.body as any;try{return await forceDebug(String(b.id),String(b.pin),String(b.value))}catch(e){return reply.code(409).send({error:(e as Error).message})}});
+app.post('/api/debug/wave',async(req,reply)=>{try{return await waveDebug(String((req.body as any).id))}catch(e){return reply.code(409).send({error:(e as Error).message})}});
+app.post('/api/debug/stop',async(req)=>stopDebug(String((req.body as any).id)));
 app.get('/api/devices',async()=>({families:await listDevices()}));
 app.get('/api/devices/pins',async(req,reply)=>{const q=req.query as any;try{return{pins:await devicePins(String(q.family??''),String(q.part??''),String(q.package??''))}}catch(e){return reply.code(404).send({error:(e as Error).message})}});
 app.post('/api/ipxact/export',async(req)=>({files:exportLibrary(migrateProject((req.body as any).project))}));
@@ -65,3 +72,5 @@ async function exists(p:string){try{await fs.access(p);return true}catch{return 
 async function discover(dir:string,prefix=''):Promise<Array<{path:string;name:string;modified:string}>>{const out:Array<{path:string;name:string;modified:string}>=[];for(const e of await fs.readdir(dir,{withFileTypes:true})){const rel=path.join(prefix,e.name);if(e.isDirectory()){if(e.name==='.work')continue;out.push(...await discover(path.join(dir,e.name),rel))}else if(e.name.endsWith('.ohdl.json')){const stat=await fs.stat(path.join(dir,e.name));out.push({path:rel,name:e.name.replace('.ohdl.json',''),modified:stat.mtime.toISOString()})}}return out.sort((a,b)=>b.modified.localeCompare(a.modified))}
 function allowed(command:string){const defaults=[...OSS_TOOLS,'nvc','nextpnr-xilinx'];const allow=(process.env.OPENHDL_ALLOWED_TOOLS??defaults.join(',')).split(',').map(x=>x.trim());return allow.includes(path.basename(command).replace(/\.exe$/i,''))}
 function runTool(command:string,args:string[],cwd:string,env:Record<string,string>,timeout:number){return new Promise(resolve=>{const started=Date.now();const child=spawn(command,args,{cwd,env:{...suiteEnvironment(process.env),...env},shell:false});let stdout='',stderr='';const timer=setTimeout(()=>child.kill('SIGKILL'),timeout);child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);child.on('error',e=>{clearTimeout(timer);resolve({ok:false,exitCode:-1,stdout,stderr:stderr+e.message,durationMs:Date.now()-started})});child.on('close',code=>{clearTimeout(timer);resolve({ok:code===0,exitCode:code,stdout,stderr,durationMs:Date.now()-started})})})}
+
+for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>{void stopAllDebug().finally(()=>process.exit(0))});
