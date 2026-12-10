@@ -1,3 +1,8 @@
+export * from './component.js';
+export * from './stdBuses.js';
+export * from './checks.js';
+export * from './demo.js';
+import type {BusDefinition,BusInterface,MemoryMap,AddressSpace,Interconnection,FileSet,DesignColumn,Vlnv,Constraints,SimulationSetup} from './component.js';
 export type HDL = 'vhdl' | 'verilog' | 'systemverilog';
 export type Direction = 'input' | 'output' | 'inout';
 export type ModuleKind = 'block' | 'fsm' | 'truth-table' | 'text' | 'blackbox';
@@ -5,7 +10,7 @@ export interface Point { x: number; y: number }
 export interface SourceAnchor { file: string; start: number; end: number; line?: number; column?: number }
 export interface Generic { id: string; name: string; type: string; defaultValue?: string; description?: string; anchor?: SourceAnchor }
 export interface Port { id: string; name: string; direction: Direction; type: string; width?: string; side?: 'left'|'right'|'top'|'bottom'; description?: string; defaultValue?: string; anchor?: SourceAnchor }
-export interface Instance { id: string; name: string; module: string; position: Point; ports: Port[]; parameters?: Record<string,string>; connections?: Record<string,string>; library?: string; anchor?: SourceAnchor }
+export interface Instance { column?: string; id: string; name: string; module: string; position: Point; ports: Port[]; parameters?: Record<string,string>; connections?: Record<string,string>; library?: string; anchor?: SourceAnchor }
 export interface NetEndpoint { instanceId?: string; portId: string }
 export interface Net { id: string; name: string; type?: string; width?: string; from: NetEndpoint; to: NetEndpoint[]; waypoints?: Point[]; description?: string; anchor?: SourceAnchor }
 export interface State { id: string; name: string; position: Point; entry?: string; during?: string; exit?: string; initial?: boolean; final?: boolean }
@@ -29,7 +34,7 @@ export interface ImportedSource {
   parser?: string;
   readOnly?: boolean;
 }
-export interface ModuleModel { schemaVersion: 2; id: string; name: string; library?: string; language: HDL; kind: ModuleKind; description?: string; generics?: Generic[]; ports: Port[]; instances: Instance[]; nets: Net[]; fsms?: StateMachine[]; truthTables?: TruthTable[]; textBlocks?: TextBlock[]; declarations?: string[]; sourceFiles?: string[]; position?: Point; anchor?: SourceAnchor; source?: ImportedSource; external?: boolean }
+export interface ModuleModel { schemaVersion: 2; id: string; name: string; library?: string; language: HDL; kind: ModuleKind; description?: string; generics?: Generic[]; ports: Port[]; instances: Instance[]; nets: Net[]; fsms?: StateMachine[]; truthTables?: TruthTable[]; textBlocks?: TextBlock[]; declarations?: string[]; sourceFiles?: string[]; position?: Point; anchor?: SourceAnchor; source?: ImportedSource; external?: boolean; vlnv?: Vlnv; busInterfaces?: BusInterface[]; memoryMaps?: MemoryMap[]; addressSpaces?: AddressSpace[]; interconnections?: Interconnection[]; fileSets?: FileSet[]; columns?: DesignColumn[]; author?: string }
 export interface ToolchainConfig { command: string; args: string[]; cwd?: string; env?: Record<string,string>; kind?: 'lint'|'simulate'|'synthesize'|'program'|'custom' }
 export interface ProjectSettings { outputDirectory?: string; timescale?: string; defaultLanguage?: HDL; autoSave?: boolean; preserveGeneratedRegions?: boolean }
 export interface SourceFileSnapshot { path: string; language: HDL; hash: string; size: number; content?: string; library?: string; generated?: boolean }
@@ -44,7 +49,7 @@ export interface ProjectImportInfo {
   selectedTop?: string;
   embeddedSources: boolean;
 }
-export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string;file?:string;library?:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number; importInfo?: ProjectImportInfo }
+export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string;file?:string;library?:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number; importInfo?: ProjectImportInfo; busDefinitions?: BusDefinition[]; constraints?: Constraints; simulation?: SimulationSetup }
 export interface Diagnostic { severity: 'error'|'warning'|'info'; code: string; message: string; moduleId?: string; objectId?: string; file?: string; line?: number; column?: number; detail?: string }
 
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;

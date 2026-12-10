@@ -4,18 +4,29 @@ OpenHDL Designer is an offline, local-first graphical HDL visualizer, editor and
 
 ## Working features
 
-- Hierarchical block diagrams with ports, buses, instances and nets
-- FSM and truth-table editors with synthesizable HDL generation
-- SystemVerilog, Verilog and VHDL project generation
-- Basic HDL module/entity import and project diagnostics
-- Local project persistence, deterministic export and schema migration
-- First-class OSS CAD Suite provider with detection, version reporting and environment activation
-- GHDL/NVC/Icarus/Verilator/Yosys/Slang/SBY/nextpnr/openFPGALoader adapters
+The workbench has nine workspaces on one project file:
+
+- **Project**: overview, device, top unit, checks at a glance
+- **Library**: every component and bus definition by vendor, library, name and version (VLNV); IP-XACT import and export
+- **Component**: ports, parameters, bus interfaces with port maps, memory maps with registers and bit fields, address spaces, file sets, implementation (text, state machine, truth table)
+- **Design**: hierarchical diagram in columns; bus interfaces connect with one line, single wires as ad hoc nets
+- **Memory**: address spaces of the masters and the register maps they reach
+- **Pins**: package view and assignment table (location, I/O standard, pull, drive, slew), clocks; reads and writes QSF, SDC, XDC, PCF, LPF, UCF and CST
+- **HDL**: the generated SystemVerilog, Verilog or VHDL, register banks, C headers, register pages, constraints and IP-XACT
+- **Simulation**: generated testbench, Icarus Verilog or Verilator run, structure and objects panes, wave window with cursor, marker, radix and edge stepping, transcript
+- **Build**: analysis, synthesis (Yosys), place and route (nextpnr for iCE40 and ECP5), bitstream; flow summary, resource usage, Fmax, netlist viewer, messages
+
+Also:
+
+- Integrity checks while you edit: bus compatibility, port maps, address overlaps, field overlaps, pin clashes
+- Register bank generator with APB4, AXI4-Lite, Wishbone and Avalon-MM front ends
+- Undo and redo, light and dark theme, local autosave and server-side projects
+- First-class OSS CAD Suite provider with detection and version reporting
 - Browser UI, single-container Docker deployment and `./data` persistence
 - VS Code custom editor, HDL import CodeLens and generation commands
-- Cherry-compatible native host boundary for Windows/Linux packaging
 
-See [`docs/FEATURE_MATRIX.md`](docs/FEATURE_MATRIX.md) for exact parity boundaries.
+It is a clean-room work: the workflow follows IP-XACT tools and FPGA vendor suites, but no code, asset or file of
+theirs is used. See [`docs/FEATURE_MATRIX.md`](docs/FEATURE_MATRIX.md) for what is and is not covered.
 
 ## Run locally
 
@@ -27,6 +38,25 @@ pnpm dev
 ```
 
 During development open `http://localhost:4300`. The API runs at `http://localhost:4310`.
+A new session opens the demo design (an APB master, a timer with registers and an LED counter on an iCE40 HX8K);
+the same project is in `examples/demo-soc`.
+
+After `pnpm build`, one process serves both the API and the UI:
+
+```bash
+OPENHDL_HOST=127.0.0.1 OPENHDL_PORT=4310 pnpm start
+```
+
+`OPENHDL_DATA` is the project folder (default `./data`), `OPENHDL_WEB` the built UI, `OSS_CAD_SUITE_ROOT` the
+tool suite. `?workspace=Design` and `?theme=dark` in the address choose the first view.
+
+## Tests
+
+```bash
+pnpm test
+```
+
+The register bank test simulates the generated bank when `iverilog` is on the path or under `OSS_CAD_SUITE_ROOT`.
 
 ## Docker
 
@@ -38,7 +68,7 @@ Open `http://localhost:4300`. Project data is stored under `./data` beside the C
 
 ## Project format
 
-Projects use versioned `.ohdl.json` files. Schema v1 files are migrated to schema v2 when opened. Generated HDL is deterministic and the graphical model is the source of truth.
+Projects use versioned `.ohdl.json` files. Schema v1 files are migrated to schema v2 when opened; bus interfaces, memory maps, constraints and the simulation setup are optional fields of schema v2. Generated HDL is deterministic and the graphical model is the source of truth.
 
 ## Toolchain example
 

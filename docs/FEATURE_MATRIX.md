@@ -2,30 +2,45 @@
 
 ## Implemented in this repository
 
+Model and generation
 - Versioned schema v2, migration from schema v1, validation and stable IDs
 - Hierarchical modules, ports, buses, instances, nets, parameters/generics and source anchors
-- Interactive block canvas with editable module and port properties
-- FSM model/editor, transition guards/actions and synthesizable SystemVerilog generation
-- Truth-table model/editor, overlap and binary coverage analysis, combinational generation
-- Structural SystemVerilog/Verilog and VHDL generation with real net-to-port mapping
-- Basic Verilog/SystemVerilog module and VHDL entity import
-- Deterministic whole-project generation and export
-- Project diagnostics and unresolved hierarchy checks
-- Local-first autosave cache plus server-side project persistence and discovery
-- Restricted subprocess adapters for GHDL, NVC, Icarus, Verilator, Yosys, nextpnr and openFPGALoader
+- Components with VLNV, bus interfaces (master, slave, mirrored, system, monitor), port maps, memory maps, address blocks, registers, bit fields, address spaces, file sets
+- Built-in bus definitions: clock, reset, interrupt, APB4, AXI4-Lite, AXI4-Stream, Wishbone, Avalon-MM, UART, SPI, I2C, GPIO; own bus definitions
+- Bus interconnections expanded to nets at generation
+- FSM and truth-table models with synthesizable generation
+- Structural SystemVerilog/Verilog and VHDL generation
+- Register bank (SystemVerilog; APB4, AXI4-Lite, Wishbone, Avalon-MM), C header, Markdown register page
+- Testbench generation (clock, reset, stimulus list, VCD dump)
+- Constraint writers: QSF, SDC, XDC, PCF, LPF, UCF, CST; pin file reader for QSF, XDC, PCF, LPF, UCF
+- IP-XACT 1685-2014 export of components, designs, bus and abstraction definitions; import of 2009, 2014 and 2022 documents
+- Integrity checks: bus and mode compatibility, port maps, fan-out, address and field overlaps, pin clashes
+
+Workbench
+- Library, component editor, design diagram, memory designer, pin planner with package view, HDL view, simulation with wave window, build flow with summary and netlist viewer
+- Undo/redo, light and dark theme, messages dock, local autosave, server-side projects
+
+Flows (with OSS CAD Suite)
+- Simulation: Icarus Verilog, Verilator
+- Elaboration and synthesis: Yosys for iCE40, ECP5, Gowin, Xilinx, Intel families
+- Place and route and bitstream: nextpnr and icepack/ecppack for iCE40 and ECP5
+- Device and pin lists: icestorm chip database (iCE40), Trellis database (ECP5)
+
+Other
 - Browser/Docker application and persistent `./data` storage
-- VS Code custom editor, HDL import, generation command, CodeLens and configurable server URL
+- VS Code custom editor, HDL import, generation command, CodeLens
 - Windows/Linux CMake launcher boundary for the Cherry native host
 
-## Architecture-ready but not equivalent to decades-old proprietary implementations
+## Limits
 
-- Full IEEE grammar parsing and semantic elaboration
-- Lossless arbitrary HDL round-trip editing
-- Vendor encrypted IP and proprietary database compatibility
-- Proprietary simulator/synthesis integrations requiring commercial SDKs or licenses
-- Native Cherry diagram renderer and docking widgets (the browser editor is the working UI)
-- FST waveform decoding, timing diagrams and interactive signal forcing
-- Formal verification, CDC/RDC, constraint editing and device-specific pin planning
-- Team database, license server and enterprise PLM integrations
-
-These remaining items need separate tool-specific engineering and, for proprietary formats, vendor permission. The project format and service boundaries are designed so they can be added without rewriting the editor.
+- VHDL is generated, but the simulation and synthesis flows run the SystemVerilog output only
+- IP-XACT documents are not validated against the schema; vendor extensions, views, generators chains and configurable elements are not kept
+- The register bank ignores byte strobes: a write stores the whole register
+- Devices other than iCE40 and ECP5 get a generic package drawing without pin functions; give the pin names by hand or import a pin file
+- No place and route for Intel or Xilinx parts: synthesis stops at the netlist and the constraints are exported for the vendor tool
+- The memory designer follows a master through one bridge
+- The wave window reads VCD only (no FST), and has no signal forcing
+- The netlist viewer draws the elaborated design before technology mapping
+- No full IEEE grammar parsing; HDL import reads module and entity headers
+- No timing analysis beyond the Fmax that nextpnr reports; no CDC/RDC, no formal flow in the UI
+- No vendor encrypted IP, proprietary project files or commercial simulator integration

@@ -1,0 +1,154 @@
+// Simulation and synthesis flows: generate the project into a work directory, run the tools, collect the results.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { generateProject, generateTestbench, simulationDefaults, testbenchName, generatePcf, generateLpf } from '@openhdl/hdl';
+import { getTopModule, type ProjectModel } from '@openhdl/model';
+import { suiteEnvironment } from './ossCadSuite.js';
+
+export interface StageResult { stage: string; command: string; ok: boolean; exitCode: number | null; output: string; durationMs: number; skipped?: string }
+
+function run(stage: string, command: string, args: string[], cwd: string, timeoutMs: number): Promise<StageResult> {
+  return new Promise(resolve => {
+    const started = Date.now();
+    let output = '';
+    const done = (ok: boolean, exitCode: number | null) => resolve({ stage, command: [command, ...args].join(' '), ok, exitCode, output: output.slice(-200_000), durationMs: Date.now() - started });
+    let child;
+    try { child = spawn(command, args, { cwd, env: suiteEnvironment(process.env), shell: false }); }
+    catch (e) { output = String(e); return done(false, -1); }
+    const timer = setTimeout(() => { output += `\nStopped after ${timeoutMs} ms`; child.kill('SIGKILL'); }, timeoutMs);
+    child.stdout.on('data', d => { output += d; });
+    child.stderr.on('data', d => { output += d; });
+    child.on('error', e => { clearTimeout(timer); output += e.message; done(false, -1); });
+    child.on('close', code => { clearTimeout(timer); done(code === 0, code); });
+  });
+}
+
+async function writeTree(dir: string, files: Record<string, string>) {
+  await fs.rm(dir, { recursive: true, force: true });
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(dir, name);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, text);
+  }
+}
+const workName = (project: ProjectModel) => project.name.replace(/[^A-Za-z0-9_.-]/g, '_') || 'project';
+const hdlSources = (files: Record<string, string>) => Object.keys(files).filter(f => /\.(sv|v)$/.test(f));
+
+export interface SimulationResult { ok: boolean; stages: StageResult[]; vcd?: string; vcdTruncated?: boolean; directory: string; testbench: string }
+
+export async function simulate(project: ProjectModel, workRoot: string, timeoutMs = 120_000): Promise<SimulationResult> {
+  const top = getTopModule(project);
+  if (!top) throw new Error('The project has no top module');
+  const setup = simulationDefaults(project);
+  const dir = path.join(workRoot, workName(project), 'sim');
+  const files = generateProject(project);
+  const testbench = generateTestbench(project);
+  await writeTree(dir, { ...files, 'tb/testbench.sv': testbench });
+  const stages: StageResult[] = [];
+  const result = (ok: boolean, extra: Partial<SimulationResult> = {}): SimulationResult => ({ ok, stages, directory: dir, testbench, ...extra });
+  if (project.modules.some(m => m.language === 'vhdl' && !m.external))
+    return result(false, { stages: [{ stage: 'compile', command: '', ok: false, exitCode: null, output: 'The generated testbench is SystemVerilog; designs with VHDL units cannot be simulated here yet.', durationMs: 0 }] });
+  const sources = ['tb/testbench.sv', ...hdlSources(files)];
+  const tb = testbenchName(top);
+  if (setup.simulator === 'verilator') {
+    stages.push(await run('compile', 'verilator', ['--binary', '--timing', '--trace', '-Wno-fatal', '--top-module', tb, '-Mdir', 'obj_dir', '-o', 'sim', ...sources], dir, timeoutMs));
+    if (!stages[0].ok) return result(false);
+    stages.push(await run('simulate', path.join(dir, 'obj_dir', 'sim'), [], dir, timeoutMs));
+  } else {
+    stages.push(await run('compile', 'iverilog', ['-g2012', '-Wall', '-Wno-timescale', '-s', tb, '-o', 'sim.vvp', ...sources], dir, timeoutMs));
+    if (!stages[0].ok) return result(false);
+    stages.push(await run('simulate', 'vvp', ['-n', 'sim.vvp'], dir, timeoutMs));
+  }
+  if (!stages[1].ok) return result(false);
+  try {
+    const limit = 48 * 1024 * 1024;
+    const handle = await fs.open(path.join(dir, 'wave.vcd'));
+    const size = (await handle.stat()).size;
+    const buffer = Buffer.alloc(Math.min(size, limit));
+    await handle.read(buffer, 0, buffer.length, 0);
+    await handle.close();
+    return result(true, { vcd: buffer.toString('utf8'), vcdTruncated: size > limit });
+  } catch { return result(false); }
+}
+
+interface FamilyFlow { synth: string[]; pnr?: (project: ProjectModel) => { tool: string; args: string[]; constraint?: [string, string]; pack?: [string, string[]] } | undefined }
+const ecp5Size = (part: string) => { const m = part.toLowerCase().match(/lfe5(um5g|um|u)-(\d+)f/); return m ? `--${m[1] === 'u' ? '' : m[1] + '-'}${m[2]}k` : undefined; };
+
+export function familyFlow(family: string): FamilyFlow {
+  const f = family.toLowerCase();
+  if (/ice40/.test(f)) return {
+    synth: ['synth_ice40', '-top'],
+    pnr: p => { const d = p.constraints?.device; return d?.part && d.package ? { tool: 'nextpnr-ice40', args: [`--${d.part.toLowerCase()}`, '--package', d.package.toLowerCase(), '--json', 'synth.json', '--pcf', 'pins.pcf', '--pcf-allow-unconstrained', '--asc', 'design.asc', '--report', 'pnr.json'], constraint: ['pins.pcf', generatePcf(p)], pack: ['icepack', ['design.asc', 'design.bin']] } : undefined; },
+  };
+  if (/ecp5/.test(f)) return {
+    synth: ['synth_ecp5', '-top'],
+    pnr: p => { const d = p.constraints?.device; const size = d && ecp5Size(d.part); return d && size && d.package ? { tool: 'nextpnr-ecp5', args: [size, '--package', d.package.toUpperCase(), '--json', 'synth.json', '--lpf', 'pins.lpf', '--lpf-allow-unconstrained', '--textcfg', 'design.config', '--report', 'pnr.json'], constraint: ['pins.lpf', generateLpf(p)], pack: ['ecppack', ['design.config', 'design.bit']] } : undefined; },
+  };
+  if (/cyclone ?v|arria|stratix|agilex/.test(f)) return { synth: ['synth_intel_alm', '-family', 'cyclonev', '-top'] };
+  if (/cyclone ?(iv|10)|max ?10/.test(f)) return { synth: ['synth_intel', '-family', /max/.test(f) ? 'max10' : /10/.test(f) ? 'cyclone10lp' : 'cycloneiv', '-top'] };
+  if (/spartan-?6|xc6/.test(f)) return { synth: ['synth_xilinx', '-family', 'xc6s', '-top'] };
+  if (/artix|kintex|virtex|zynq|spartan-?7|xc7|xilinx/.test(f)) return { synth: ['synth_xilinx', '-family', 'xc7', '-top'] };
+  if (/gowin|gw\d/.test(f)) return { synth: ['synth_gowin', '-top'] };
+  if (/machxo2/.test(f)) return { synth: ['synth_lattice', '-family', 'xo2', '-top'] };
+  return { synth: ['synth', '-top'] };
+}
+
+export interface SynthesisResult {
+  ok: boolean; stages: StageResult[]; directory: string; family: string;
+  cells?: Record<string, number>; wires?: number; cellCount?: number;
+  utilization?: Record<string, { used: number; available: number }>;
+  fmax?: Record<string, { achieved: number; constraint?: number }>;
+  netlist?: unknown;               // the elaborated design as yosys JSON, for the netlist viewer
+  bitstream?: string;
+}
+
+const jsonIn = (text: string) => { const a = text.indexOf('{'), b = text.lastIndexOf('}'); return a >= 0 && b > a ? JSON.parse(text.slice(a, b + 1)) : undefined; };
+
+export async function synthesize(project: ProjectModel, workRoot: string, options: { placeAndRoute?: boolean; timeoutMs?: number } = {}): Promise<SynthesisResult> {
+  const top = getTopModule(project);
+  if (!top) throw new Error('The project has no top module');
+  const timeout = options.timeoutMs ?? 300_000;
+  const family = project.constraints?.device?.family ?? 'generic';
+  const flow = familyFlow(family);
+  const dir = path.join(workRoot, workName(project), 'synth');
+  const files = generateProject(project);
+  await writeTree(dir, files);
+  const stages: StageResult[] = [];
+  const result: SynthesisResult = { ok: false, stages, directory: dir, family };
+  if (project.modules.some(m => m.language === 'vhdl' && !m.external)) {
+    stages.push({ stage: 'elaborate', command: '', ok: false, exitCode: null, output: 'VHDL units need the GHDL plugin for Yosys, which this flow does not drive yet.', durationMs: 0 });
+    return result;
+  }
+  const read = hdlSources(files).map(f => `read_verilog -sv ${f}`).join('; ');
+  stages.push(await run('elaborate', 'yosys', ['-q', '-p', `${read}; hierarchy -check -top ${top.name}; proc; opt_clean; write_json rtl.json`], dir, timeout));
+  if (!stages[0].ok) return result;
+  try { result.netlist = JSON.parse(await fs.readFile(path.join(dir, 'rtl.json'), 'utf8')); } catch { /* the viewer simply has nothing to show */ }
+  stages.push(await run('synthesize', 'yosys', ['-q', '-l', 'synth.log', '-p', `${read}; ${flow.synth.join(' ')} ${top.name} -json synth.json; tee -q -o stat.json stat -json`], dir, timeout));
+  if (!stages[1].ok) return result;
+  try {
+    const stat = jsonIn(await fs.readFile(path.join(dir, 'stat.json'), 'utf8'));
+    const design = stat?.design ?? stat?.modules?.[`\\${top.name}`] ?? stat;
+    result.cells = Object.fromEntries(Object.entries<any>(design?.num_cells_by_type ?? {}).map(([k, v]) => [k.replace(/^\\/, ''), Number(v)]));
+    result.cellCount = Number(design?.num_cells ?? 0); result.wires = Number(design?.num_wires ?? 0);
+  } catch { /* no statistics */ }
+  const pnr = options.placeAndRoute === false ? undefined : flow.pnr?.(project);
+  if (!pnr) { stages.push({ stage: 'place and route', command: '', ok: true, exitCode: null, output: '', durationMs: 0, skipped: flow.pnr ? 'Choose a device part and package to place and route.' : `No open place and route tool is driven for ${family}; use the exported constraints in the vendor tool.` }); result.ok = true; return result; }
+  if (pnr.constraint) await fs.writeFile(path.join(dir, pnr.constraint[0]), pnr.constraint[1]);
+  const clocks = project.constraints?.clocks ?? [];
+  const frequency = clocks.length ? ['--freq', (1000 / Math.min(...clocks.map(c => c.periodNs))).toFixed(3)] : [];
+  stages.push(await run('place and route', pnr.tool, [...pnr.args, ...frequency], dir, timeout));
+  try {
+    const report = JSON.parse(await fs.readFile(path.join(dir, 'pnr.json'), 'utf8'));
+    result.utilization = Object.fromEntries(Object.entries<any>(report.utilization ?? {}).filter(([, v]) => v.used > 0).map(([k, v]) => [k, { used: v.used, available: v.available }]));
+    result.fmax = Object.fromEntries(Object.entries<any>(report.fmax ?? {}).map(([k, v]) => [k.replace(/\$.*$/, ''), { achieved: v.achieved, constraint: v.constraint }]));
+  } catch { /* no report */ }
+  if (!stages[2].ok) return result;
+  if (pnr.pack) {
+    stages.push(await run('assemble', pnr.pack[0], pnr.pack[1], dir, timeout));
+    if (!stages[3].ok) return result;
+    result.bitstream = path.join(dir, pnr.pack[1][1]);
+  }
+  result.ok = true;
+  return result;
+}

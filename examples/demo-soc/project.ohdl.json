@@ -1,0 +1,1114 @@
+{
+  "schemaVersion": 2,
+  "name": "demo-soc",
+  "top": "m-top",
+  "modules": [
+    {
+      "schemaVersion": 2,
+      "id": "m-top",
+      "name": "demo_soc",
+      "language": "systemverilog",
+      "kind": "block",
+      "description": "Top level: boot sequencer, timer and LED counter",
+      "vlnv": {
+        "vendor": "openhdl",
+        "library": "demo",
+        "name": "demo_soc",
+        "version": "1.0"
+      },
+      "ports": [
+        {
+          "id": "top-clk",
+          "name": "clk",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "top-rst_n",
+          "name": "rst_n",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "top-led",
+          "name": "led",
+          "direction": "output",
+          "type": "logic",
+          "width": "8"
+        },
+        {
+          "id": "top-irq",
+          "name": "irq",
+          "direction": "output",
+          "type": "logic"
+        },
+        {
+          "id": "top-boot_done",
+          "name": "boot_done",
+          "direction": "output",
+          "type": "logic"
+        }
+      ],
+      "instances": [
+        {
+          "id": "i-boot",
+          "name": "u_boot",
+          "module": "apb_boot",
+          "position": {
+            "x": 260,
+            "y": 40
+          },
+          "ports": [
+            {
+              "id": "i-boot-clk",
+              "name": "clk",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-boot-rst_n",
+              "name": "rst_n",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-boot-paddr",
+              "name": "paddr",
+              "direction": "output",
+              "type": "logic",
+              "width": "4"
+            },
+            {
+              "id": "i-boot-psel",
+              "name": "psel",
+              "direction": "output",
+              "type": "logic"
+            },
+            {
+              "id": "i-boot-penable",
+              "name": "penable",
+              "direction": "output",
+              "type": "logic"
+            },
+            {
+              "id": "i-boot-pwrite",
+              "name": "pwrite",
+              "direction": "output",
+              "type": "logic"
+            },
+            {
+              "id": "i-boot-pwdata",
+              "name": "pwdata",
+              "direction": "output",
+              "type": "logic",
+              "width": "32"
+            },
+            {
+              "id": "i-boot-prdata",
+              "name": "prdata",
+              "direction": "input",
+              "type": "logic",
+              "width": "32"
+            },
+            {
+              "id": "i-boot-pready",
+              "name": "pready",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-boot-done",
+              "name": "done",
+              "direction": "output",
+              "type": "logic"
+            }
+          ],
+          "connections": {},
+          "parameters": {}
+        },
+        {
+          "id": "i-timer",
+          "name": "u_timer",
+          "module": "timer",
+          "position": {
+            "x": 600,
+            "y": 40
+          },
+          "ports": [
+            {
+              "id": "i-timer-clk",
+              "name": "clk",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-timer-rst_n",
+              "name": "rst_n",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-timer-paddr",
+              "name": "paddr",
+              "direction": "input",
+              "type": "logic",
+              "width": "4"
+            },
+            {
+              "id": "i-timer-psel",
+              "name": "psel",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-timer-penable",
+              "name": "penable",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-timer-pwrite",
+              "name": "pwrite",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-timer-pwdata",
+              "name": "pwdata",
+              "direction": "input",
+              "type": "logic",
+              "width": "32"
+            },
+            {
+              "id": "i-timer-prdata",
+              "name": "prdata",
+              "direction": "output",
+              "type": "logic",
+              "width": "32"
+            },
+            {
+              "id": "i-timer-pready",
+              "name": "pready",
+              "direction": "output",
+              "type": "logic"
+            },
+            {
+              "id": "i-timer-tick",
+              "name": "tick",
+              "direction": "output",
+              "type": "logic"
+            },
+            {
+              "id": "i-timer-irq",
+              "name": "irq",
+              "direction": "output",
+              "type": "logic"
+            }
+          ],
+          "connections": {},
+          "parameters": {}
+        },
+        {
+          "id": "i-leds",
+          "name": "u_leds",
+          "module": "led_counter",
+          "position": {
+            "x": 600,
+            "y": 250
+          },
+          "ports": [
+            {
+              "id": "i-leds-clk",
+              "name": "clk",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-leds-rst_n",
+              "name": "rst_n",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-leds-tick",
+              "name": "tick",
+              "direction": "input",
+              "type": "logic"
+            },
+            {
+              "id": "i-leds-led",
+              "name": "led",
+              "direction": "output",
+              "type": "logic",
+              "width": "WIDTH"
+            }
+          ],
+          "connections": {},
+          "parameters": {
+            "WIDTH": "8"
+          }
+        }
+      ],
+      "nets": [
+        {
+          "id": "n-tick",
+          "name": "tick",
+          "from": {
+            "instanceId": "i-timer",
+            "portId": "i-timer-tick"
+          },
+          "to": [
+            {
+              "instanceId": "i-leds",
+              "portId": "i-leds-tick"
+            }
+          ]
+        },
+        {
+          "id": "n-led",
+          "name": "led",
+          "width": "8",
+          "from": {
+            "instanceId": "i-leds",
+            "portId": "i-leds-led"
+          },
+          "to": [
+            {
+              "portId": "top-led"
+            }
+          ]
+        },
+        {
+          "id": "n-irq",
+          "name": "irq",
+          "from": {
+            "instanceId": "i-timer",
+            "portId": "i-timer-irq"
+          },
+          "to": [
+            {
+              "portId": "top-irq"
+            }
+          ]
+        },
+        {
+          "id": "n-done",
+          "name": "boot_done",
+          "from": {
+            "instanceId": "i-boot",
+            "portId": "i-boot-done"
+          },
+          "to": [
+            {
+              "portId": "top-boot_done"
+            }
+          ]
+        }
+      ],
+      "generics": [],
+      "fsms": [],
+      "truthTables": [],
+      "textBlocks": [],
+      "busInterfaces": [
+        {
+          "id": "top-if-clk",
+          "name": "clk",
+          "busType": "openhdl:bus:clock:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "CLK",
+              "physical": "clk"
+            }
+          ]
+        },
+        {
+          "id": "top-if-rst",
+          "name": "rst",
+          "busType": "openhdl:bus:reset:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "RST",
+              "physical": "rst_n"
+            }
+          ]
+        }
+      ],
+      "interconnections": [
+        {
+          "id": "c-apb",
+          "name": "apb",
+          "a": {
+            "instanceId": "i-boot",
+            "busInterface": "apb_m"
+          },
+          "b": {
+            "instanceId": "i-timer",
+            "busInterface": "apb_s"
+          }
+        },
+        {
+          "id": "c-clk-u_boot",
+          "name": "clk_u_boot",
+          "a": {
+            "busInterface": "clk"
+          },
+          "b": {
+            "instanceId": "i-boot",
+            "busInterface": "clk"
+          }
+        },
+        {
+          "id": "c-rst-u_boot",
+          "name": "rst_u_boot",
+          "a": {
+            "busInterface": "rst"
+          },
+          "b": {
+            "instanceId": "i-boot",
+            "busInterface": "rst"
+          }
+        },
+        {
+          "id": "c-clk-u_timer",
+          "name": "clk_u_timer",
+          "a": {
+            "busInterface": "clk"
+          },
+          "b": {
+            "instanceId": "i-timer",
+            "busInterface": "clk"
+          }
+        },
+        {
+          "id": "c-rst-u_timer",
+          "name": "rst_u_timer",
+          "a": {
+            "busInterface": "rst"
+          },
+          "b": {
+            "instanceId": "i-timer",
+            "busInterface": "rst"
+          }
+        },
+        {
+          "id": "c-clk-u_leds",
+          "name": "clk_u_leds",
+          "a": {
+            "busInterface": "clk"
+          },
+          "b": {
+            "instanceId": "i-leds",
+            "busInterface": "clk"
+          }
+        },
+        {
+          "id": "c-rst-u_leds",
+          "name": "rst_u_leds",
+          "a": {
+            "busInterface": "rst"
+          },
+          "b": {
+            "instanceId": "i-leds",
+            "busInterface": "rst"
+          }
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "id": "m-boot",
+      "name": "apb_boot",
+      "language": "systemverilog",
+      "kind": "fsm",
+      "description": "Writes the timer period and starts it after reset",
+      "vlnv": {
+        "vendor": "openhdl",
+        "library": "demo",
+        "name": "apb_boot",
+        "version": "1.0"
+      },
+      "ports": [
+        {
+          "id": "boot-clk",
+          "name": "clk",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "boot-rst_n",
+          "name": "rst_n",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "boot-paddr",
+          "name": "paddr",
+          "direction": "output",
+          "type": "logic",
+          "width": "4"
+        },
+        {
+          "id": "boot-psel",
+          "name": "psel",
+          "direction": "output",
+          "type": "logic"
+        },
+        {
+          "id": "boot-penable",
+          "name": "penable",
+          "direction": "output",
+          "type": "logic"
+        },
+        {
+          "id": "boot-pwrite",
+          "name": "pwrite",
+          "direction": "output",
+          "type": "logic"
+        },
+        {
+          "id": "boot-pwdata",
+          "name": "pwdata",
+          "direction": "output",
+          "type": "logic",
+          "width": "32"
+        },
+        {
+          "id": "boot-prdata",
+          "name": "prdata",
+          "direction": "input",
+          "type": "logic",
+          "width": "32"
+        },
+        {
+          "id": "boot-pready",
+          "name": "pready",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "boot-done",
+          "name": "done",
+          "direction": "output",
+          "type": "logic"
+        }
+      ],
+      "instances": [],
+      "nets": [],
+      "generics": [],
+      "fsms": [
+        {
+          "id": "fsm-boot",
+          "name": "boot",
+          "clock": "clk",
+          "reset": "rst_n",
+          "resetActive": "low",
+          "resetAsync": true,
+          "states": [
+            {
+              "id": "s-idle",
+              "name": "IDLE",
+              "position": {
+                "x": 60,
+                "y": 140
+              },
+              "initial": true
+            },
+            {
+              "id": "s-setup0",
+              "name": "SETUP0",
+              "position": {
+                "x": 240,
+                "y": 60
+              }
+            },
+            {
+              "id": "s-access0",
+              "name": "ACCESS0",
+              "position": {
+                "x": 430,
+                "y": 60
+              }
+            },
+            {
+              "id": "s-setup1",
+              "name": "SETUP1",
+              "position": {
+                "x": 430,
+                "y": 220
+              }
+            },
+            {
+              "id": "s-access1",
+              "name": "ACCESS1",
+              "position": {
+                "x": 240,
+                "y": 220
+              }
+            },
+            {
+              "id": "s-done",
+              "name": "DONE",
+              "position": {
+                "x": 60,
+                "y": 300
+              },
+              "final": true
+            }
+          ],
+          "transitions": [
+            {
+              "id": "tr0",
+              "from": "s-idle",
+              "to": "s-setup0"
+            },
+            {
+              "id": "tr1",
+              "from": "s-setup0",
+              "to": "s-access0"
+            },
+            {
+              "id": "tr2",
+              "from": "s-access0",
+              "to": "s-setup1",
+              "condition": "pready"
+            },
+            {
+              "id": "tr3",
+              "from": "s-setup1",
+              "to": "s-access1"
+            },
+            {
+              "id": "tr4",
+              "from": "s-access1",
+              "to": "s-done",
+              "condition": "pready"
+            }
+          ]
+        }
+      ],
+      "truthTables": [],
+      "textBlocks": [
+        {
+          "id": "t-boot",
+          "name": "outputs",
+          "language": "systemverilog",
+          "placement": "concurrent",
+          "content": "logic second;\nassign second  = boot_state == SETUP1 || boot_state == ACCESS1;\nassign psel    = boot_state != IDLE && boot_state != DONE;\nassign penable = boot_state == ACCESS0 || boot_state == ACCESS1;\nassign pwrite  = 1'b1;\nassign paddr   = second ? 4'h0 : 4'h4;          // PERIOD first, then CTRL\nassign pwdata  = second ? 32'd3 : 32'd4;        // period 4, then enable + irq_en\nassign done    = boot_state == DONE;"
+        }
+      ],
+      "busInterfaces": [
+        {
+          "id": "boot-if-clk",
+          "name": "clk",
+          "busType": "openhdl:bus:clock:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "CLK",
+              "physical": "clk"
+            }
+          ]
+        },
+        {
+          "id": "boot-if-rst",
+          "name": "rst",
+          "busType": "openhdl:bus:reset:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "RST",
+              "physical": "rst_n"
+            }
+          ]
+        },
+        {
+          "id": "boot-if-apb",
+          "name": "apb_m",
+          "busType": "openhdl:bus:apb4:4.0",
+          "mode": "master",
+          "portMaps": [
+            {
+              "logical": "PADDR",
+              "physical": "paddr"
+            },
+            {
+              "logical": "PSEL",
+              "physical": "psel"
+            },
+            {
+              "logical": "PENABLE",
+              "physical": "penable"
+            },
+            {
+              "logical": "PWRITE",
+              "physical": "pwrite"
+            },
+            {
+              "logical": "PWDATA",
+              "physical": "pwdata"
+            },
+            {
+              "logical": "PRDATA",
+              "physical": "prdata"
+            },
+            {
+              "logical": "PREADY",
+              "physical": "pready"
+            }
+          ],
+          "addressSpaceRef": "apb",
+          "description": "Peripheral bus"
+        }
+      ],
+      "addressSpaces": [
+        {
+          "id": "boot-space",
+          "name": "apb",
+          "range": "0x10",
+          "width": 32,
+          "addressUnitBits": 8
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "id": "m-timer",
+      "name": "timer",
+      "language": "systemverilog",
+      "kind": "text",
+      "description": "A periodic timer with an APB register map",
+      "vlnv": {
+        "vendor": "openhdl",
+        "library": "demo",
+        "name": "timer",
+        "version": "1.0"
+      },
+      "ports": [
+        {
+          "id": "timer-clk",
+          "name": "clk",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "timer-rst_n",
+          "name": "rst_n",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "timer-paddr",
+          "name": "paddr",
+          "direction": "input",
+          "type": "logic",
+          "width": "4"
+        },
+        {
+          "id": "timer-psel",
+          "name": "psel",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "timer-penable",
+          "name": "penable",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "timer-pwrite",
+          "name": "pwrite",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "timer-pwdata",
+          "name": "pwdata",
+          "direction": "input",
+          "type": "logic",
+          "width": "32"
+        },
+        {
+          "id": "timer-prdata",
+          "name": "prdata",
+          "direction": "output",
+          "type": "logic",
+          "width": "32"
+        },
+        {
+          "id": "timer-pready",
+          "name": "pready",
+          "direction": "output",
+          "type": "logic"
+        },
+        {
+          "id": "timer-tick",
+          "name": "tick",
+          "direction": "output",
+          "type": "logic"
+        },
+        {
+          "id": "timer-irq",
+          "name": "irq",
+          "direction": "output",
+          "type": "logic"
+        }
+      ],
+      "instances": [],
+      "nets": [],
+      "generics": [],
+      "fsms": [],
+      "truthTables": [],
+      "textBlocks": [
+        {
+          "id": "t-timer",
+          "name": "implementation",
+          "language": "systemverilog",
+          "placement": "concurrent",
+          "content": "logic        ctrl_enable, ctrl_irq_en, status_tick, wrap;\nlogic [15:0] period, count;\n\ntimer_csr_regs u_regs (\n  .clk(clk), .rst_n(rst_n),\n  .paddr(paddr), .psel(psel), .penable(penable), .pwrite(pwrite), .pwdata(pwdata),\n  .prdata(prdata), .pready(pready), .pslverr(),\n  .CTRL_wr_o(), .CTRL_rd_o(), .CTRL_irq_en_o(ctrl_irq_en), .CTRL_enable_o(ctrl_enable),\n  .PERIOD_wr_o(), .PERIOD_rd_o(), .PERIOD_value_o(period),\n  .COUNT_wr_o(), .COUNT_rd_o(), .COUNT_value_i(count),\n  .STATUS_wr_o(), .STATUS_rd_o(), .STATUS_tick_o(status_tick), .STATUS_tick_set_i(wrap)\n);\n\nassign wrap = ctrl_enable && count == period;\nassign tick = wrap;\nassign irq  = status_tick && ctrl_irq_en;\n\nalways_ff @(posedge clk or negedge rst_n) begin\n  if (!rst_n) count <= '0;\n  else if (!ctrl_enable || wrap) count <= '0;\n  else count <= count + 16'd1;\nend"
+        }
+      ],
+      "busInterfaces": [
+        {
+          "id": "timer-if-clk",
+          "name": "clk",
+          "busType": "openhdl:bus:clock:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "CLK",
+              "physical": "clk"
+            }
+          ]
+        },
+        {
+          "id": "timer-if-rst",
+          "name": "rst",
+          "busType": "openhdl:bus:reset:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "RST",
+              "physical": "rst_n"
+            }
+          ]
+        },
+        {
+          "id": "timer-if-apb",
+          "name": "apb_s",
+          "busType": "openhdl:bus:apb4:4.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "PADDR",
+              "physical": "paddr"
+            },
+            {
+              "logical": "PSEL",
+              "physical": "psel"
+            },
+            {
+              "logical": "PENABLE",
+              "physical": "penable"
+            },
+            {
+              "logical": "PWRITE",
+              "physical": "pwrite"
+            },
+            {
+              "logical": "PWDATA",
+              "physical": "pwdata"
+            },
+            {
+              "logical": "PRDATA",
+              "physical": "prdata"
+            },
+            {
+              "logical": "PREADY",
+              "physical": "pready"
+            }
+          ],
+          "memoryMapRef": "csr",
+          "description": "Register access"
+        },
+        {
+          "id": "timer-if-irq",
+          "name": "irq",
+          "busType": "openhdl:bus:interrupt:1.0",
+          "mode": "master",
+          "portMaps": [
+            {
+              "logical": "IRQ",
+              "physical": "irq"
+            }
+          ]
+        }
+      ],
+      "memoryMaps": [
+        {
+          "id": "timer-map",
+          "name": "csr",
+          "addressUnitBits": 8,
+          "description": "Control and status registers",
+          "addressBlocks": [
+            {
+              "id": "timer-block",
+              "name": "regs",
+              "baseAddress": "0x0",
+              "range": "0x10",
+              "width": 32,
+              "usage": "register",
+              "access": "read-write",
+              "registers": [
+                {
+                  "id": "r-ctrl",
+                  "name": "CTRL",
+                  "offset": "0x0",
+                  "size": 32,
+                  "description": "Control",
+                  "fields": [
+                    {
+                      "id": "f-en",
+                      "name": "enable",
+                      "bitOffset": 0,
+                      "bitWidth": 1,
+                      "access": "read-write",
+                      "reset": "0",
+                      "description": "Run the counter"
+                    },
+                    {
+                      "id": "f-irqen",
+                      "name": "irq_en",
+                      "bitOffset": 1,
+                      "bitWidth": 1,
+                      "access": "read-write",
+                      "reset": "0",
+                      "description": "Raise irq while STATUS.tick is set"
+                    }
+                  ]
+                },
+                {
+                  "id": "r-period",
+                  "name": "PERIOD",
+                  "offset": "0x4",
+                  "size": 32,
+                  "description": "Counter period minus one",
+                  "fields": [
+                    {
+                      "id": "f-period",
+                      "name": "value",
+                      "bitOffset": 0,
+                      "bitWidth": 16,
+                      "access": "read-write",
+                      "reset": "0x9"
+                    }
+                  ]
+                },
+                {
+                  "id": "r-count",
+                  "name": "COUNT",
+                  "offset": "0x8",
+                  "size": 32,
+                  "description": "Current count",
+                  "fields": [
+                    {
+                      "id": "f-count",
+                      "name": "value",
+                      "bitOffset": 0,
+                      "bitWidth": 16,
+                      "access": "read-only",
+                      "volatile": true
+                    }
+                  ]
+                },
+                {
+                  "id": "r-status",
+                  "name": "STATUS",
+                  "offset": "0xC",
+                  "size": 32,
+                  "description": "Status",
+                  "fields": [
+                    {
+                      "id": "f-tick",
+                      "name": "tick",
+                      "bitOffset": 0,
+                      "bitWidth": 1,
+                      "access": "read-write",
+                      "modifiedWrite": "oneToClear",
+                      "reset": "0",
+                      "description": "Set when the counter wraps; write 1 to clear"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 2,
+      "id": "m-leds",
+      "name": "led_counter",
+      "language": "systemverilog",
+      "kind": "text",
+      "description": "Counts timer ticks on the LEDs",
+      "vlnv": {
+        "vendor": "openhdl",
+        "library": "demo",
+        "name": "led_counter",
+        "version": "1.0"
+      },
+      "ports": [
+        {
+          "id": "leds-clk",
+          "name": "clk",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "leds-rst_n",
+          "name": "rst_n",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "leds-tick",
+          "name": "tick",
+          "direction": "input",
+          "type": "logic"
+        },
+        {
+          "id": "leds-led",
+          "name": "led",
+          "direction": "output",
+          "type": "logic",
+          "width": "WIDTH"
+        }
+      ],
+      "instances": [],
+      "nets": [],
+      "generics": [
+        {
+          "id": "g-width",
+          "name": "WIDTH",
+          "type": "int",
+          "defaultValue": "8"
+        }
+      ],
+      "fsms": [],
+      "truthTables": [],
+      "textBlocks": [
+        {
+          "id": "t-leds",
+          "name": "implementation",
+          "language": "systemverilog",
+          "placement": "concurrent",
+          "content": "always_ff @(posedge clk or negedge rst_n) begin\n  if (!rst_n) led <= '0;\n  else if (tick) led <= led + 1'b1;\nend"
+        }
+      ],
+      "busInterfaces": [
+        {
+          "id": "leds-if-clk",
+          "name": "clk",
+          "busType": "openhdl:bus:clock:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "CLK",
+              "physical": "clk"
+            }
+          ]
+        },
+        {
+          "id": "leds-if-rst",
+          "name": "rst",
+          "busType": "openhdl:bus:reset:1.0",
+          "mode": "slave",
+          "portMaps": [
+            {
+              "logical": "RST",
+              "physical": "rst_n"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "revision": 0,
+  "settings": {
+    "outputDirectory": "generated",
+    "defaultLanguage": "systemverilog",
+    "autoSave": true
+  },
+  "constraints": {
+    "device": {
+      "family": "iCE40",
+      "part": "hx8k",
+      "package": "ct256"
+    },
+    "pins": [
+      {
+        "port": "clk",
+        "location": "J3"
+      },
+      {
+        "port": "rst_n",
+        "location": "N3",
+        "pull": "up"
+      },
+      {
+        "port": "led[0]",
+        "location": "B5"
+      },
+      {
+        "port": "led[1]",
+        "location": "B4"
+      },
+      {
+        "port": "led[2]",
+        "location": "A2"
+      },
+      {
+        "port": "led[3]",
+        "location": "A1"
+      },
+      {
+        "port": "led[4]",
+        "location": "C5"
+      },
+      {
+        "port": "led[5]",
+        "location": "C4"
+      },
+      {
+        "port": "led[6]",
+        "location": "B3"
+      },
+      {
+        "port": "led[7]",
+        "location": "C3"
+      }
+    ],
+    "clocks": [
+      {
+        "name": "clk",
+        "port": "clk",
+        "periodNs": 83.333
+      }
+    ]
+  },
+  "simulation": {
+    "simulator": "iverilog",
+    "clock": "clk",
+    "periodNs": 10,
+    "reset": "rst_n",
+    "resetActive": "low",
+    "resetNs": 25,
+    "runNs": 1200,
+    "stimulus": [],
+    "waveSignals": []
+  }
+}

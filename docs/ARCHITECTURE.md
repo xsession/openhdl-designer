@@ -22,3 +22,17 @@ The `.ohdl.json` model is the source of truth. Generated HDL is deterministic. U
 - Add VCD/FST readers behind a waveform service.
 - Add simulator/synthesizer adapters as named toolchains.
 - Add a native Cherry canvas while retaining the model and RPC protocol.
+
+## Packages
+
+| Package | Role |
+| --- | --- |
+| `packages/model` | Project schema, component and bus model, built-in buses, integrity checks, demo design |
+| `packages/hdl` | HDL, register bank, C header, testbench and constraint generation; pin file reader |
+| `packages/ipxact` | IP-XACT reader and writer with a small XML parser of its own |
+| `packages/wave` | VCD reader and value formatting for the wave window |
+| `apps/server` | Fastify API: projects, export, device lists, simulation and build flows in `<data>/.work/<project>` |
+| `apps/web` | React workbench; generation and checks run in the browser, tools run through the server |
+
+The server starts tools without a shell, with a time limit, inside the project's work folder. It listens on
+`OPENHDL_HOST` (default all interfaces; use `127.0.0.1` on a desktop).

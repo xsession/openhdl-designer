@@ -1,5 +1,13 @@
 import {importHDLProject} from './importer.js';
 export * from './importer.js';
+export * from './interconnect.js';
+export * from './registers.js';
+export * from './testbench.js';
+export * from './constraints.js';
+import {expandInterconnections} from './interconnect.js';
+import {generateRegisterBank,generateCHeader,generateRegisterDoc} from './registers.js';
+import {constraintFilesFor} from './constraints.js';
+import {checkIntegrity} from '@openhdl/model';
 import type {Diagnostic, HDL, ModuleModel, NetEndpoint, Port, ProjectModel, StateMachine, TruthTable} from '@openhdl/model';
 import {createId, validateProject} from '@openhdl/model';
 
@@ -54,8 +62,22 @@ export function generateVhdl(m:ModuleModel):string {
 }
 function vhdlType(p:Port){if(p.type&&p.type!=='logic')return p.type;return p.width?`std_logic_vector(${normalizeWidth(p.width)}-1 downto 0)`:'std_logic'}
 const indent=(s:string,n:number)=>s.split('\n').map(x=>' '.repeat(n)+x).join('\n');
-export function generate(m:ModuleModel):string { return m.language==='vhdl'?generateVhdl(m):generateSystemVerilog(m); }
-export function generateProject(project:ProjectModel):Record<string,string>{const out:Record<string,string>={};for(const m of project.modules)out[`${m.name}.${m.language==='vhdl'?'vhd':m.language==='verilog'?'v':'sv'}`]=generate(m);return out}
+export function generate(m:ModuleModel,project?:ProjectModel):string { const x=project?expandInterconnections(project,m):m; return x.language==='vhdl'?generateVhdl(x):generateSystemVerilog(x); }
+export const hdlFileName=(m:ModuleModel)=>`${m.name}.${m.language==='vhdl'?'vhd':m.language==='verilog'?'v':'sv'}`;
+/** Only the HDL of the design units. */
+export function generateHdlFiles(project:ProjectModel):Record<string,string>{const out:Record<string,string>={};for(const m of project.modules)out[hdlFileName(m)]=generate(m,project);return out}
+/** Everything a project produces: HDL, register banks, C headers, register pages and constraint files. */
+export function generateProject(project:ProjectModel):Record<string,string>{
+ const out=generateHdlFiles(project);
+ for(const m of project.modules){
+  if(!(m.memoryMaps??[]).length)continue;
+  for(const map of m.memoryMaps??[]){if(map.addressBlocks.some(b=>b.registers.length))out[`regs/${m.name}_${map.name}_regs.sv`]=generateRegisterBank(map,{moduleName:`${m.name}_${map.name}_regs`,bus:registerBusOf(m,map.name)})}
+  out[`include/${m.name}_regs.h`]=generateCHeader(m);out[`doc/${m.name}_registers.md`]=generateRegisterDoc(m);
+ }
+ for(const [name,text] of Object.entries(constraintFilesFor(project)))out[`constraints/${name}`]=text;
+ return out}
+/** The bus front end of a register bank: the bus of the slave interface that points at the map. */
+export function registerBusOf(m:ModuleModel,mapName:string){const type=(m.busInterfaces??[]).find(i=>i.memoryMapRef===mapName)?.busType??'';const name=type.split(':')[2];return (['apb4','axi4lite','wishbone','avalon_mm'] as const).find(b=>b===name)??'apb4'}
 
 export interface ParsedModule {module:ModuleModel; diagnostics:Diagnostic[]}
 export function parseModule(source:string, file='memory.sv'):ParsedModule {
@@ -71,5 +93,5 @@ export function parseModuleHeaders(source:string):Array<{name:string;language:'v
  return out;
 }
 
-export function analyzeProject(project:ProjectModel):Diagnostic[]{const d=validateProject(project);for(const m of project.modules){for(const t of m.truthTables??[])d.push(...analyzeTruthTable(t,m.id));for(const n of m.nets)if(n.to.length===0)d.push({severity:'warning',code:'UNCONNECTED_NET',message:`Net ${n.name} has no sinks`,moduleId:m.id,objectId:n.id});}return d}
+export function analyzeProject(project:ProjectModel):Diagnostic[]{const d=[...validateProject(project),...checkIntegrity(project)];for(const m of project.modules){for(const t of m.truthTables??[])d.push(...analyzeTruthTable(t,m.id));for(const n of m.nets)if(n.to.length===0)d.push({severity:'warning',code:'UNCONNECTED_NET',message:`Net ${n.name} has no sinks`,moduleId:m.id,objectId:n.id});}return d}
 export function analyzeTruthTable(t:TruthTable,moduleId?:string):Diagnostic[]{const d:Diagnostic[]=[]; const seen=new Map<string,string>();for(const r of t.rows){const key=t.inputs.map(i=>r.values[i]??'-').join('|');if(seen.has(key))d.push({severity:'warning',code:'TABLE_OVERLAP',message:`Truth table ${t.name} contains duplicate/overlapping pattern ${key}`,moduleId,objectId:r.id});seen.set(key,r.id)}const binary=t.inputs.length<=16; if(binary){const covered=new Set<string>();for(let x=0;x<2**t.inputs.length;x++){const bits=x.toString(2).padStart(t.inputs.length,'0');if(t.rows.some(r=>t.inputs.every((i,j)=>['-', 'x',bits[j]].includes(String(r.values[i]??'-').toLowerCase()))))covered.add(bits)}if(covered.size<2**t.inputs.length)d.push({severity:'info',code:'TABLE_INCOMPLETE',message:`Truth table ${t.name} covers ${covered.size}/${2**t.inputs.length} binary input combinations`,moduleId,objectId:t.id})}return d}

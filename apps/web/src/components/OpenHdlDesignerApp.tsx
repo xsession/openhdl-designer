@@ -1,655 +1,289 @@
+// The workbench: menu and tool bars, the workspace rail, the navigator, the editors and the message dock.
 import { useEffect, useMemo, useState } from "react";
-import {
-  emptyProject,
-  findModule,
-  getTopModule,
-  migrateProject,
-  type Diagnostic,
-  type ModuleModel,
-  type ProjectModel,
-} from "@openhdl/model";
+import { demoSoc, emptyProject, findModule, getTopModule, migrateProject, type Diagnostic, type ModuleModel, type ProjectModel } from "@openhdl/model";
+import { analyzeProject, importHDLProject } from "@openhdl/hdl";
 import { api } from "../lib/api";
-import { demoProject } from "../lib/demoProject";
-import { tabs, type Tab } from "../lib/tabs";
-import { BlockDiagramCanvas } from "./BlockDiagramCanvas";
-import { CodeEditor } from "./CodeEditor";
+import { newFsm, newTable } from "../lib/editorFactories";
+import { download, pickFiles } from "../lib/files";
+import { useHistory } from "../lib/history";
+import { BuildView } from "./BuildView";
+import { ComponentEditor } from "./ComponentEditor";
+import { DesignCanvas, type DesignSelection } from "./DesignCanvas";
+import { DesignInspector } from "./DesignInspector";
 import { FsmEditor } from "./FsmEditor";
-import { Inspector } from "./Inspector";
-import { ProblemsPanel } from "./ProblemsPanel";
-import { Sidebar } from "./Sidebar";
-import { ToolsPanel } from "./ToolsPanel";
+import { HdlView } from "./HdlView";
+import { LibraryTree, LibraryView } from "./LibraryView";
+import { MemoryDesigner } from "./MemoryDesigner";
+import { PinPlanner } from "./PinPlanner";
+import { SimulationView } from "./SimulationView";
 import { TruthEditor } from "./TruthEditor";
+import { Empty, Icon, Tabs, ToolButton } from "./ui";
 
 const workspaces = [
-  "Project",
-  "Design",
-  "Pins",
-  "Routes",
-  "HDL",
-  "Simulation",
-  "Build",
-  "Plugins",
+  { id: "Project", icon: "project", hint: "Summary and settings" }, { id: "Library", icon: "library", hint: "Components and bus definitions" },
+  { id: "Component", icon: "component", hint: "Ports, bus interfaces, memory maps" }, { id: "Design", icon: "design", hint: "Block diagram, state machines, tables" },
+  { id: "Memory", icon: "memory", hint: "Address spaces and register maps" }, { id: "Pins", icon: "pins", hint: "Device, pins and clocks" },
+  { id: "HDL", icon: "hdl", hint: "Generated files" }, { id: "Simulation", icon: "simulation", hint: "Testbench and waveforms" }, { id: "Build", icon: "build", hint: "Synthesis, place and route" },
 ] as const;
+type Workspace = (typeof workspaces)[number]["id"];
+type DesignTab = "Diagram" | "State machine" | "Truth table";
+type Menu = { title: string; items: Array<{ label: string; run: () => void; disabled?: boolean; key?: string } | null> };
 
-type Workspace = (typeof workspaces)[number];
-
-const workspaceTabs: Partial<Record<Workspace, Tab>> = {
-  Design: "Block Diagram",
-  HDL: "HDL",
-  Build: "Tools",
-};
+const load = (): ProjectModel => { try { return migrateProject(JSON.parse(localStorage.getItem("openhdl-project") || "")); } catch { return demoSoc(); } };
 
 export default function OpenHdlDesignerApp() {
-  const [project, setProject] = useState<ProjectModel>(() => {
-    try {
-      return migrateProject(
-        JSON.parse(localStorage.getItem("openhdl-project") || ""),
-      );
-    } catch {
-      return demoProject;
-    }
-  });
-  const [selectedModuleId, setSelectedModuleId] = useState(
-    getTopModule(project)?.id,
-  );
-  const [tab, setTab] = useState<Tab>("Block Diagram");
-  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
-  const [source, setSource] = useState("");
-  const [status, setStatus] = useState("Offline ready");
-  const [projectPath, setProjectPath] = useState(
-    "counter-demo/project.ohdl.json",
-  );
-  const [activeWorkspace, setActiveWorkspace] = useState<Workspace>("Design");
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [leftPanelOpen, setLeftPanelOpen] = useState(true);
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
-  const [bottomPanelOpen, setBottomPanelOpen] = useState(true);
+  const history = useHistory<ProjectModel>(load);
+  const project = history.value, setProject = history.set;
+  const [selectedModuleId, setSelectedModuleId] = useState(() => getTopModule(project)?.id);
+  const [workspace, setWorkspace] = useState<Workspace>(() => (new URLSearchParams(location.search).get("workspace") as Workspace) || "Design");
+  const [designTab, setDesignTab] = useState<DesignTab>("Diagram");
+  const [selection, setSelection] = useState<DesignSelection>();
+  const [status, setStatus] = useState("Ready");
+  const [log, setLog] = useState<string[]>([]);
+  const [toolMessages, setToolMessages] = useState<string[]>([]);
+  const [projectPath, setProjectPath] = useState(() => localStorage.getItem("openhdl-path") || `${project.name}/project.ohdl.json`);
+  const [menu, setMenu] = useState<string>();
+  const [navMode, setNavMode] = useState<"Hierarchy" | "Library">("Hierarchy");
+  const [bottomTab, setBottomTab] = useState<"Messages" | "Transcript">("Messages");
+  const [panels, setPanels] = useState({ left: true, right: true, bottom: true });
+  const [theme, setTheme] = useState(() => new URLSearchParams(location.search).get("theme") || localStorage.getItem("openhdl-theme") || "light");
+  const [dialog, setDialog] = useState<Array<{ path: string; name: string; modified: string }>>();
+  const [service, setService] = useState<"checking" | "online" | "offline">("checking");
 
-  const selectedModule =
-    findModule(project, selectedModuleId || "") ?? getTopModule(project);
-  const selectedSummary = selectedModule
-    ? `${selectedModule.language} | ${selectedModule.kind} | ${selectedModule.ports.length} ports`
-    : "No active design unit";
-  const topModule = getTopModule(project);
-  const diagnosticsLabel = useMemo(() => {
-    const counts = {
-      error: diagnostics.filter((item) => item.severity === "error").length,
-      warning: diagnostics.filter((item) => item.severity === "warning").length,
-      info: diagnostics.filter((item) => item.severity === "info").length,
+  const module = findModule(project, selectedModuleId || "") ?? getTopModule(project);
+  const diagnostics = useMemo<Diagnostic[]>(() => { try { return analyzeProject(project); } catch (error) { return [{ severity: "error", code: "ANALYSIS", message: String(error) }]; } }, [project]);
+  const counts = { error: diagnostics.filter((d) => d.severity === "error").length, warning: diagnostics.filter((d) => d.severity === "warning").length, info: diagnostics.filter((d) => d.severity === "info").length };
+  const appendLog = (text: string) => setLog((lines) => [...lines.slice(-400), `[${new Date().toLocaleTimeString()}] ${text}`]);
+  const say = (text: string) => { setStatus(text); appendLog(text); };
+  const updateModule = (next: ModuleModel) => setProject((p) => ({ ...p, modules: p.modules.map((m) => (m.id === next.id ? next : m)) }));
+  const openModule = (name: string) => { const m = project.modules.find((x) => x.name === name || x.id === name); if (m) { setSelectedModuleId(m.id); setSelection(undefined); } };
+
+  useEffect(() => { localStorage.setItem("openhdl-project", JSON.stringify(project)); }, [project]);
+  useEffect(() => { localStorage.setItem("openhdl-path", projectPath); }, [projectPath]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("openhdl-theme", theme); }, [theme]);
+  useEffect(() => { api<{ ok: boolean }>("/health").then(() => setService("online")).catch(() => setService("offline")); }, []);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName);
+      if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
+      else if (mod && !typing && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo(); }
+      else if (mod && !typing && e.key.toLowerCase() === "y") { e.preventDefault(); history.redo(); }
+      else if (e.key === "Escape") setMenu(undefined);
     };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
 
-    return `${counts.error}E ${counts.warning}W ${counts.info}I`;
-  }, [diagnostics]);
-
-  const updateModule = (nextModule: ModuleModel) =>
-    setProject((currentProject) => ({
-      ...currentProject,
-      modules: currentProject.modules.map((module) =>
-        module.id === nextModule.id ? nextModule : module,
-      ),
-    }));
-
-  useEffect(() => {
-    localStorage.setItem("openhdl-project", JSON.stringify(project));
-  }, [project]);
-
-  useEffect(() => {
-    if (tab === "HDL" && selectedModule) {
-      void generate();
-    }
-  }, [tab, selectedModuleId]);
-
-  function selectWorkspace(workspace: Workspace) {
-    setActiveWorkspace(workspace);
-    const nextTab = workspaceTabs[workspace];
-    if (nextTab) {
-      setTab(nextTab);
-    }
-    setStatus(`${workspace} workspace active`);
-  }
-
-  async function generate() {
-    if (!selectedModule) {
-      return;
-    }
-
-    try {
-      const result = await api<{ source: string }>("/hdl/generate", {
-        method: "POST",
-        body: JSON.stringify({ module: selectedModule }),
-      });
-      setSource(result.source);
-      setStatus("HDL generated");
-    } catch (error) {
-      setStatus(String(error));
-    }
-  }
-
-  async function analyze() {
-    try {
-      const result = await api<{ diagnostics: Diagnostic[] }>("/analyze", {
-        method: "POST",
-        body: JSON.stringify({ project }),
-      });
-      setDiagnostics(result.diagnostics);
-      setTab("Problems");
-      setStatus(`${result.diagnostics.length} diagnostics`);
-    } catch (error) {
-      setStatus(String(error));
-    }
-  }
-
+  const replaceProject = (next: ProjectModel, path?: string) => { history.reset(next); setSelectedModuleId(getTopModule(next)?.id); setSelection(undefined); if (path) setProjectPath(path); };
   async function save() {
     try {
-      const result = await api<{ path: string; revision: number }>("/project/save", {
-        method: "POST",
-        body: JSON.stringify({ path: projectPath, project }),
-      });
-      setProject((currentProject) => ({
-        ...currentProject,
-        revision: result.revision,
-      }));
-      setStatus(`Saved ${result.path}`);
-    } catch (error) {
-      setStatus(String(error));
-    }
+      const result = await api<{ path: string; revision: number }>("/project/save", { method: "POST", body: JSON.stringify({ path: projectPath, project }) });
+      setProject((p) => ({ ...p, revision: result.revision }));
+      say(`Saved ${result.path}`);
+    } catch (error) { say(`Save failed: ${String(error)}`); }
   }
-
-  async function load() {
-    try {
-      const result = await api<ProjectModel>("/project/" + projectPath);
-      const migratedProject = migrateProject(result);
-      setProject(migratedProject);
-      setSelectedModuleId(getTopModule(migratedProject)?.id);
-      setStatus(`Loaded ${projectPath}`);
-    } catch (error) {
-      setStatus(String(error));
-    }
+  async function browse() { try { setDialog((await api<{ projects: Array<{ path: string; name: string; modified: string }> }>("/projects")).projects); } catch (error) { say(`The project list is not available: ${String(error)}`); } }
+  async function open(path: string) {
+    try { replaceProject(migrateProject(await api<ProjectModel>("/project/" + path)), path); setDialog(undefined); say(`Opened ${path}`); }
+    catch (error) { say(`Open failed: ${String(error)}`); }
   }
-
   async function exportFiles() {
+    try { const result = await api<{ directory: string; files: string[] }>("/export", { method: "POST", body: JSON.stringify({ project }) }); say(`Wrote ${result.files.length} files to ${result.directory}`); }
+    catch (error) { say(`Export failed: ${String(error)}`); }
+  }
+  async function importHdl() {
+    const files = await pickFiles(".v,.sv,.vh,.svh,.vhd,.vhdl");
+    if (!files.length) return;
     try {
-      const result = await api<{ directory: string; files: string[] }>("/export", {
-        method: "POST",
-        body: JSON.stringify({ project }),
-      });
-      setStatus(`Exported ${result.files.length} files to ${result.directory}`);
-    } catch (error) {
-      setStatus(String(error));
-    }
+      const result = importHDLProject(files, { projectName: project.name, embedSources: true, currentProject: project });
+      const known = new Set(result.project.modules.map((m) => m.name));
+      setProject({ ...project, ...result.project, name: project.name, top: project.top, modules: [...project.modules.filter((m) => !known.has(m.name)), ...result.project.modules], busDefinitions: project.busDefinitions, constraints: project.constraints, simulation: project.simulation });
+      say(`Imported ${result.project.modules.length} design units from ${files.length} files`);
+      for (const d of result.diagnostics.slice(0, 50)) appendLog(`  ${d.severity}: ${d.message}`);
+    } catch (error) { say(`Import failed: ${String(error)}`); }
   }
-
   function addModule() {
-    const nextModule = emptyProject("x").modules[0];
-    nextModule.name = `module_${project.modules.length}`;
-    setProject((currentProject) => ({
-      ...currentProject,
-      modules: [...currentProject.modules, nextModule],
-    }));
-    setSelectedModuleId(nextModule.id);
+    const next = emptyProject("x").modules[0];
+    let name = "module_0"; for (let n = 1; project.modules.some((m) => m.name === name); n++) name = `module_${n}`;
+    next.name = name; next.vlnv = { vendor: "user", library: project.name, name, version: "1.0" };
+    setProject((p) => ({ ...p, modules: [...p.modules, next] }));
+    setSelectedModuleId(next.id); setWorkspace("Component");
   }
 
-  const menuActions = [
-    { label: "New project", run: () => setProject(emptyProject()) },
-    { label: "Open project", run: load },
-    { label: "Save project", run: save },
-    { label: "Analyze design", run: analyze },
-    { label: "Export HDL", run: exportFiles },
-    { label: leftPanelOpen ? "Hide explorer" : "Show explorer", run: () => setLeftPanelOpen((value) => !value) },
-    { label: rightPanelOpen ? "Hide inspector" : "Show inspector", run: () => setRightPanelOpen((value) => !value) },
-    { label: bottomPanelOpen ? "Hide bottom panel" : "Show bottom panel", run: () => setBottomPanelOpen((value) => !value) },
+  const menus: Menu[] = [
+    { title: "File", items: [
+      { label: "New project", run: () => replaceProject(emptyProject("untitled"), "untitled/project.ohdl.json") }, { label: "Open demonstration project", run: () => replaceProject(demoSoc(), "demo-soc/project.ohdl.json") },
+      { label: "Open…", run: () => void browse() }, { label: "Save", run: () => void save(), key: "Ctrl+S" }, { label: "Download project file", run: () => download(`${project.name}.ohdl.json`, JSON.stringify(project, null, 2), "application/json") }, null,
+      { label: "Import HDL files…", run: () => void importHdl() }, { label: "Import or export IP-XACT…", run: () => setWorkspace("Library") }, { label: "Write generated files", run: () => void exportFiles() },
+    ] },
+    { title: "Edit", items: [{ label: "Undo", run: history.undo, disabled: !history.canUndo, key: "Ctrl+Z" }, { label: "Redo", run: history.redo, disabled: !history.canRedo, key: "Ctrl+Shift+Z" }, null, { label: "New component", run: addModule },
+      { label: "Make the open component the top", run: () => module && setProject((p) => ({ ...p, top: module.id })), disabled: !module || module.id === project.top }] },
+    { title: "View", items: [
+      { label: panels.left ? "Hide navigator" : "Show navigator", run: () => setPanels((p) => ({ ...p, left: !p.left })) }, { label: panels.right ? "Hide properties" : "Show properties", run: () => setPanels((p) => ({ ...p, right: !p.right })) },
+      { label: panels.bottom ? "Hide messages" : "Show messages", run: () => setPanels((p) => ({ ...p, bottom: !p.bottom })) }, null, { label: theme === "light" ? "Dark theme" : "Light theme", run: () => setTheme(theme === "light" ? "dark" : "light") },
+    ] },
+    { title: "Processing", items: [{ label: "Check design integrity", run: () => { setPanels((p) => ({ ...p, bottom: true })); setBottomTab("Messages"); say(`${counts.error} errors, ${counts.warning} warnings, ${counts.info} notes`); } },
+      { label: "Generate HDL", run: () => setWorkspace("HDL") }, { label: "Simulate", run: () => setWorkspace("Simulation") }, { label: "Compile", run: () => setWorkspace("Build") }] },
   ];
+  const showInspector = workspace === "Design" && designTab === "Diagram" && panels.right;
+  const shell = `workbench${panels.left ? "" : " no-left"}${showInspector ? "" : " no-right"}${panels.bottom ? "" : " no-bottom"}`;
 
   return (
-    <main
-      className={`designer-app ${leftPanelOpen ? "" : "left-closed"} ${
-        rightPanelOpen ? "" : "right-closed"
-      } ${bottomPanelOpen ? "" : "bottom-closed"}`}
-    >
-      <header className="app-topbar">
-        <div className="topbar-group topbar-brand">
-          <div className="menu-root">
-            <button
-              className="nav-button"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((value) => !value)}
-            >
-              Menu
-            </button>
-            {menuOpen && (
-              <div className="command-menu">
-                {menuActions.map((action) => (
-                  <button
-                    key={action.label}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void action.run();
-                    }}
-                  >
-                    {action.label}
-                  </button>
-                ))}
+    <main className={shell} onClick={() => menu && setMenu(undefined)}>
+      <header className="menubar">
+        <div className="brand"><Icon name="chip" size={18} /><strong>OpenHDL Designer</strong></div>
+        {menus.map((m) => (
+          <div className="menu" key={m.title}>
+            <button className={menu === m.title ? "open" : ""} aria-haspopup="menu" aria-expanded={menu === m.title} onClick={(e) => { e.stopPropagation(); setMenu(menu === m.title ? undefined : m.title); }} onMouseEnter={() => menu && setMenu(m.title)}>{m.title}</button>
+            {menu === m.title && (
+              <div className="menu-list" role="menu">
+                {m.items.map((item, i) => item ? <button key={item.label} role="menuitem" disabled={item.disabled} onClick={() => { setMenu(undefined); item.run(); }}><span>{item.label}</span><kbd>{item.key}</kbd></button> : <hr key={i} />)}
               </div>
             )}
           </div>
-          <div className="brand-block">
-            <strong>OpenHDL Designer</strong>
-            <span>Dense engineering workstation</span>
-          </div>
-        </div>
-        <div className="topbar-group topbar-project">
-          <span className="group-label">Project</span>
-          <button className="project-chip">{project.name}</button>
-          <button className="project-chip">{topModule?.name ?? "top"}</button>
-        </div>
-        <div className="topbar-group topbar-actions">
-          <button onClick={() => setProject(emptyProject())}>New</button>
-          <button onClick={load}>Open</button>
-          <button onClick={save}>Save</button>
-          <button onClick={analyze}>Analyze</button>
-          <button className="primary-action" onClick={exportFiles}>
-            Export HDL
-          </button>
-        </div>
-        <div className="topbar-group topbar-search">
-          <input
-            className="path"
-            value={projectPath}
-            aria-label="Project path"
-            onChange={(event) => setProjectPath(event.target.value)}
-          />
-        </div>
-        <div className="topbar-group topbar-runstate">
-          <span className="status-pill status-ok">LOCAL</span>
-          <span className="status-pill">{status}</span>
-        </div>
+        ))}
+        <span className="grow" />
+        <span className={`service service-${service}`} title={service === "online" ? "The local service runs the tools and stores projects" : "Editing and generation work in the browser; saving, simulation and compilation need the local service"}>{service === "online" ? "local service" : service === "offline" ? "no local service" : "…"}</span>
       </header>
-      <section className="workspace">
-        <aside className="nav-rail" aria-label="Workspace navigation">
-          {workspaces.map((workspace) => (
-            <button
-              key={workspace}
-              className={`nav-rail-item ${workspace === activeWorkspace ? "active" : ""}`}
-              onClick={() => selectWorkspace(workspace)}
-            >
-              <span className="nav-rail-glyph">{workspace.slice(0, 2)}</span>
-              <span className="nav-rail-label">{workspace}</span>
-            </button>
-          ))}
+      <div className="toolbar">
+        <ToolButton icon="new" label="New project" onClick={() => replaceProject(emptyProject("untitled"), "untitled/project.ohdl.json")} />
+        <ToolButton icon="open" label="Open project" onClick={() => void browse()} />
+        <ToolButton icon="save" label="Save project (Ctrl+S)" onClick={() => void save()} />
+        <span className="sep" />
+        <ToolButton icon="undo" label="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={history.undo} />
+        <ToolButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={history.redo} />
+        <span className="sep" />
+        <ToolButton icon="hdl" text label="Generate" onClick={() => setWorkspace("HDL")} />
+        <ToolButton icon="simulation" text label="Simulate" onClick={() => setWorkspace("Simulation")} />
+        <ToolButton icon="build" text label="Compile" onClick={() => setWorkspace("Build")} />
+        <span className="sep" />
+        <label className="project-name">Project<input value={project.name} onChange={(e) => setProject((p) => ({ ...p, name: e.target.value }))} aria-label="Project name" /></label>
+        <label className="project-path">File<input className="mono" value={projectPath} onChange={(e) => setProjectPath(e.target.value)} aria-label="Project file" /></label>
+        <span className="grow" />
+        <ToolButton icon="theme" label={theme === "light" ? "Dark theme" : "Light theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")} />
+      </div>
+
+      <nav className="rail" aria-label="Workspaces">
+        {workspaces.map((w) => (
+          <button key={w.id} className={w.id === workspace ? "active" : ""} title={w.hint} onClick={() => setWorkspace(w.id)}><Icon name={w.icon} size={20} /><span>{w.id}</span></button>
+        ))}
+      </nav>
+
+      {panels.left && (
+        <aside className="dock dock-left">
+          <header className="dock-title"><strong>Project navigator</strong><span className="dock-actions"><ToolButton icon="plus" label="New component" onClick={addModule} /></span></header>
+          <Tabs small items={["Hierarchy", "Library"] as const} value={navMode} onChange={setNavMode} />
+          <div className="dock-scroll"><LibraryTree project={project} mode={navMode} selectedId={module?.id} onSelect={(id) => { setSelectedModuleId(id); setSelection(undefined); if (["Project", "Library", "Pins", "Simulation", "Build"].includes(workspace)) setWorkspace("Component"); }} /></div>
         </aside>
-        {leftPanelOpen && (
-          <Sidebar
-            project={project}
-            selectedModule={selectedModule}
-            onSelectModule={setSelectedModuleId}
-            onAddModule={addModule}
-            onUpdateModule={updateModule}
-          />
-        )}
-        <section className="document-space">
-          <div className="document-header">
-            <div className="breadcrumbs">
-              <span>{activeWorkspace}</span>
-              <span>/</span>
-              <span>{project.name}</span>
-              <span>/</span>
-              <strong>{selectedModule?.name ?? "No module"}</strong>
-            </div>
-            <div className="document-meta">
-              <span>{selectedSummary}</span>
-              <span>{projectPath}</span>
-            </div>
-          </div>
-          <article className="editor-stack">
-            <nav className="document-tabs">
-              {tabs.map((entry) => (
-                <button
-                  key={entry}
-                  className={tab === entry ? "active" : ""}
-                  onClick={() => {
-                    setTab(entry);
-                    setActiveWorkspace(entry === "HDL" ? "HDL" : entry === "Tools" ? "Build" : "Design");
-                  }}
-                >
-                  {entry}
-                </button>
-              ))}
-            </nav>
-            <div className="canvas">
-              {activeWorkspace === "Project" && (
-                <ProjectWorkspace project={project} projectPath={projectPath} />
-              )}
-              {activeWorkspace === "Pins" && (
-                <PinsWorkspace module={selectedModule} update={updateModule} />
-              )}
-              {activeWorkspace === "Routes" && (
-                <RoutesWorkspace module={selectedModule} />
-              )}
-              {activeWorkspace === "Simulation" && (
-                <SimulationWorkspace module={selectedModule} status={status} />
-              )}
-              {activeWorkspace === "Plugins" && <PluginsWorkspace />}
-              {["Design", "HDL", "Build"].includes(activeWorkspace) && (
-                <>
-                  {tab === "Block Diagram" && (
-                    <BlockDiagramCanvas module={selectedModule} update={updateModule} />
-                  )}
-                  {tab === "State Machine" && (
-                    <FsmEditor module={selectedModule} update={updateModule} />
-                  )}
-                  {tab === "Truth Table" && (
-                    <TruthEditor module={selectedModule} update={updateModule} />
-                  )}
-                  {tab === "HDL" && (
-                    <CodeEditor
-                      source={source}
-                      setSource={setSource}
-                      generate={() => void generate()}
-                    />
-                  )}
-                  {tab === "Problems" && <ProblemsPanel items={diagnostics} />}
-                  {tab === "Tools" && <ToolsPanel project={project} />}
-                </>
-              )}
-            </div>
-          </article>
-          {bottomPanelOpen && (
-            <BottomPanel diagnostics={diagnostics} status={status} project={project} />
-          )}
-        </section>
-        {rightPanelOpen && <Inspector module={selectedModule} update={updateModule} />}
+      )}
+
+      <section className="stage">
+        <header className="crumbs">
+          <span>{workspace}</span><i>/</i><span>{project.name}</span>
+          {["Component", "Design", "Memory", "HDL"].includes(workspace) && module && <><i>/</i><strong>{module.name}</strong><small>{module.language} · {module.instances.length ? "hierarchical design" : module.kind} · {module.ports.length} ports{module.id === project.top ? " · top" : ""}</small></>}
+          <span className="grow" />
+          {workspace === "Design" && <Tabs small items={["Diagram", "State machine", "Truth table"] as const} value={designTab} onChange={setDesignTab} />}
+        </header>
+        <div className="stage-body">
+          {workspace === "Project" && <ProjectPage project={project} setProject={setProject} diagnostics={counts} path={projectPath} onOpen={(id) => { setSelectedModuleId(id); setWorkspace("Component"); }} />}
+          {workspace === "Library" && <LibraryView project={project} setProject={setProject} onSelect={setSelectedModuleId} onStatus={say} onLog={appendLog} />}
+          {workspace === "Component" && (module ? <div className="page-fill"><ComponentEditor project={project} module={module} update={updateModule} /></div> : <Empty>No component is open.</Empty>)}
+          {workspace === "Design" && module && designTab === "Diagram" && <DesignCanvas project={project} module={module} update={updateModule} selection={selection} onSelect={setSelection} onOpenModule={openModule} onStatus={setStatus} />}
+          {workspace === "Design" && module && designTab === "State machine" && ((module.fsms ?? []).length ? <FsmEditor module={module} update={updateModule} />
+            : <Empty>{module.name} has no state machine. <ToolButton icon="plus" text label="Add a state machine" onClick={() => updateModule({ ...module, fsms: [newFsm()], kind: module.instances.length ? module.kind : "fsm" })} /></Empty>)}
+          {workspace === "Design" && module && designTab === "Truth table" && ((module.truthTables ?? []).length ? <TruthEditor module={module} update={updateModule} />
+            : <Empty>{module.name} has no truth table. <ToolButton icon="plus" text label="Add a truth table" onClick={() => updateModule({ ...module, truthTables: [newTable()] })} /></Empty>)}
+          {workspace === "Memory" && module && <MemoryDesigner project={project} module={module} />}
+          {workspace === "Pins" && <PinPlanner project={project} setProject={setProject} onStatus={setStatus} />}
+          {workspace === "HDL" && <HdlView project={project} module={module} onExport={() => void exportFiles()} />}
+          {workspace === "Simulation" && <SimulationView project={project} setProject={setProject} onStatus={setStatus} onLog={appendLog} />}
+          {workspace === "Build" && <BuildView project={project} onStatus={setStatus} onLog={appendLog} onProblems={setToolMessages} />}
+        </div>
       </section>
+
+      {showInspector && module && (
+        <aside className="dock dock-right">
+          <header className="dock-title"><strong>Properties</strong></header>
+          <div className="dock-scroll"><DesignInspector project={project} module={module} update={updateModule} selection={selection} onOpenModule={openModule} /></div>
+        </aside>
+      )}
+
+      {panels.bottom && (
+        <section className="dock dock-bottom">
+          <Tabs small items={[{ id: "Messages", label: <>Messages <span className="count count-error">{counts.error}</span><span className="count count-warning">{counts.warning}</span><span className="count count-info">{counts.info + toolMessages.length}</span></> }, { id: "Transcript", label: "Transcript" }]} value={bottomTab} onChange={setBottomTab} />
+          <div className="dock-scroll">
+            {bottomTab === "Messages" ? (
+              diagnostics.length + toolMessages.length === 0 ? <div className="message-row info">No problems: the design passes every integrity check.</div> : (
+                <>
+                  {diagnostics.map((d, i) => (
+                    <button key={i} className={`message-row ${d.severity}`} onClick={() => { if (d.moduleId) { setSelectedModuleId(d.moduleId); setWorkspace(/^(BUSIF|MAP)/.test(d.code) ? "Component" : /^PIN|^CLOCK/.test(d.code) ? "Pins" : /^CONNECTION|NET|INSTANCE|UNRESOLVED/.test(d.code) ? "Design" : workspace); } }}>
+                      <Icon name={d.severity === "info" ? "check" : "warning"} size={14} /><span className="message-code">{d.code}</span><span>{d.message}</span>
+                    </button>
+                  ))}
+                  {toolMessages.map((m, i) => <div key={`t${i}`} className={`message-row ${/error/i.test(m) ? "error" : "warning"}`}><Icon name="build" size={14} /><span className="message-code">TOOL</span><span>{m}</span></div>)}
+                </>
+              )
+            ) : <pre className="transcript">{log.join("\n") || "The transcript shows what the designer and the tools did."}</pre>}
+          </div>
+        </section>
+      )}
+
       <footer className="statusbar">
-        <button className="statusbar-button" onClick={() => setLeftPanelOpen((value) => !value)}>
-          Explorer {leftPanelOpen ? "on" : "off"}
-        </button>
-        <button className="statusbar-button" onClick={() => setRightPanelOpen((value) => !value)}>
-          Inspector {rightPanelOpen ? "on" : "off"}
-        </button>
-        <button className="statusbar-button" onClick={() => setBottomPanelOpen((value) => !value)}>
-          Bottom {bottomPanelOpen ? "on" : "off"}
-        </button>
-        <span className="statusbar-item">Target local</span>
-        <button className="statusbar-button" onClick={() => setTab("Problems")}>
-          {diagnosticsLabel}
-        </button>
-        <span className="statusbar-item">{selectedSummary}</span>
-        <span className="statusbar-item statusbar-item-right">
-          Schema v{project.schemaVersion} | rev {project.revision ?? 0}
-        </span>
+        <span className="status-text">{status}</span>
+        <span className="grow" />
+        <button onClick={() => { setPanels((p) => ({ ...p, bottom: true })); setBottomTab("Messages"); }}>{counts.error} errors · {counts.warning} warnings</button>
+        <span>top {getTopModule(project)?.name}</span>
+        <span>{project.constraints?.device?.part ? `${project.constraints.device.family} ${project.constraints.device.part} ${project.constraints.device.package}` : "no device"}</span>
+        <span>schema v{project.schemaVersion} · rev {project.revision ?? 0}</span>
       </footer>
+
+      {dialog && (
+        <div className="modal" onClick={() => setDialog(undefined)}>
+          <div className="modal-box" role="dialog" aria-label="Open project" onClick={(e) => e.stopPropagation()}>
+            <header className="dock-title"><strong>Open project</strong><span className="dock-actions"><ToolButton label="Close" text onClick={() => setDialog(undefined)} /></span></header>
+            {dialog.length === 0 ? <Empty>No saved projects in the data folder yet.</Empty> : (
+              <table className="grid selectable"><thead><tr><th>Project file</th><th>Changed</th></tr></thead>
+                <tbody>{dialog.map((p) => <tr key={p.path} onClick={() => void open(p.path)}><td className="mono">{p.path}</td><td className="muted">{new Date(p.modified).toLocaleString()}</td></tr>)}</tbody></table>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
 
-function ProjectWorkspace({
-  project,
-  projectPath,
-}: {
-  project: ProjectModel;
-  projectPath: string;
-}) {
-  const rows = [
-    ["Name", project.name],
-    ["Path", projectPath],
-    ["Top", project.top],
-    ["Modules", String(project.modules.length)],
-    ["Revision", String(project.revision ?? 0)],
-    ["Default HDL", project.settings?.defaultLanguage ?? "systemverilog"],
+function ProjectPage({ project, setProject, diagnostics, path, onOpen }: { project: ProjectModel; setProject: (next: (p: ProjectModel) => ProjectModel) => void; diagnostics: { error: number; warning: number; info: number }; path: string; onOpen: (id: string) => void }) {
+  const top = getTopModule(project);
+  const registers = project.modules.reduce((n, m) => n + (m.memoryMaps ?? []).reduce((k, map) => k + map.addressBlocks.reduce((j, b) => j + b.registers.length, 0), 0), 0);
+  const cards: Array<[string, string | number, string]> = [
+    ["Design units", project.modules.length, "components in the library"], ["Bus interfaces", project.modules.reduce((n, m) => n + (m.busInterfaces?.length ?? 0), 0), "across all components"],
+    ["Interconnections", project.modules.reduce((n, m) => n + (m.interconnections?.length ?? 0), 0), "bus connections in designs"], ["Registers", registers, "in memory maps"],
+    ["Pins placed", (project.constraints?.pins ?? []).filter((p) => p.location).length, project.constraints?.device?.part ? `${project.constraints.device.part} ${project.constraints.device.package}` : "no device chosen"],
+    ["Integrity", diagnostics.error ? `${diagnostics.error} errors` : diagnostics.warning ? `${diagnostics.warning} warnings` : "valid", "see Messages"],
   ];
-
   return (
-    <div className="workspace-view">
-      <div className="data-panel">
-        <div className="panel-header">
-          <strong>Project Summary</strong>
-          <span>{project.name}</span>
-        </div>
-        <table className="property-table">
-          <tbody>
-            {rows.map(([key, value]) => (
-              <tr key={key}>
-                <th>{key}</th>
-                <td>{value}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="page">
+      <header className="section-heading"><div><h2>{project.name}</h2><p>{path} · top-level entity {top?.name ?? "none"} · revision {project.revision ?? 0}</p></div></header>
+      <div className="cards">{cards.map(([title, value, hint]) => <div className="card" key={title}><span>{title}</span><strong>{value}</strong><small>{hint}</small></div>)}</div>
+      <div className="form-grid">
+        <fieldset>
+          <legend>Settings</legend>
+          <label>Top-level entity<select className="cell" value={project.top} onChange={(e) => setProject((p) => ({ ...p, top: e.target.value }))}>{project.modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+          <label>Default language<select className="cell" value={project.settings?.defaultLanguage ?? "systemverilog"} onChange={(e) => setProject((p) => ({ ...p, settings: { ...p.settings, defaultLanguage: e.target.value as "systemverilog" } }))}><option>systemverilog</option><option>verilog</option><option>vhdl</option></select></label>
+          <label>Output directory<input className="cell mono" value={project.settings?.outputDirectory ?? "generated"} onChange={(e) => setProject((p) => ({ ...p, settings: { ...p.settings, outputDirectory: e.target.value } }))} /></label>
+        </fieldset>
+        <fieldset>
+          <legend>Flow</legend>
+          <ol className="flow-steps"><li><b>Library</b> components with ports, bus interfaces and memory maps</li><li><b>Design</b> instances joined bus to bus</li><li><b>Pins</b> device, locations and clocks</li><li><b>HDL</b> generated sources, register banks, IP-XACT</li><li><b>Simulation</b> testbench and waveforms</li><li><b>Build</b> synthesis, place and route, bitstream</li></ol>
+        </fieldset>
       </div>
-      <div className="data-panel">
-        <div className="panel-header">
-          <strong>Design Units</strong>
-          <span>{project.modules.length}</span>
-        </div>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Kind</th>
-              <th>Language</th>
-              <th>Ports</th>
-              <th>Instances</th>
-            </tr>
-          </thead>
-          <tbody>
-            {project.modules.map((module) => (
-              <tr key={module.id}>
-                <td>{module.name}</td>
-                <td>{module.kind}</td>
-                <td>{module.language}</td>
-                <td>{module.ports.length}</td>
-                <td>{module.instances.length}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <table className="grid selectable">
+        <thead><tr><th>Design unit</th><th>Kind</th><th>Language</th><th>Ports</th><th>Instances</th><th>Bus interfaces</th><th>Description</th></tr></thead>
+        <tbody>{project.modules.map((m) => (
+          <tr key={m.id} onClick={() => onOpen(m.id)}><td className="mono">{m.name}{m.id === project.top && <span className="badge">top</span>}</td><td>{m.instances.length ? "hierarchical design" : m.kind}</td><td>{m.language}</td><td>{m.ports.length}</td><td>{m.instances.length || ""}</td><td>{m.busInterfaces?.length || ""}</td><td className="muted">{m.description}</td></tr>
+        ))}</tbody>
+      </table>
     </div>
-  );
-}
-
-function PinsWorkspace({
-  module,
-  update,
-}: {
-  module?: ModuleModel;
-  update: (module: ModuleModel) => void;
-}) {
-  if (!module) {
-    return <div className="workspace-view muted-view">No active module.</div>;
-  }
-
-  return (
-    <div className="workspace-view">
-      <div className="data-panel full-span">
-        <div className="panel-header">
-          <strong>Pin and Port Map</strong>
-          <span>{module.ports.length} ports</span>
-        </div>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Direction</th>
-              <th>Type</th>
-              <th>Width</th>
-              <th>Side</th>
-            </tr>
-          </thead>
-          <tbody>
-            {module.ports.map((port) => (
-              <tr key={port.id}>
-                <td>
-                  <input
-                    value={port.name}
-                    onChange={(event) =>
-                      update({
-                        ...module,
-                        ports: module.ports.map((entry) =>
-                          entry.id === port.id
-                            ? { ...entry, name: event.target.value }
-                            : entry,
-                        ),
-                      })
-                    }
-                  />
-                </td>
-                <td>{port.direction}</td>
-                <td>{port.type}</td>
-                <td>{port.width ?? "1"}</td>
-                <td>{port.side ?? "auto"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function RoutesWorkspace({ module }: { module?: ModuleModel }) {
-  if (!module) {
-    return <div className="workspace-view muted-view">No active module.</div>;
-  }
-
-  return (
-    <div className="workspace-view">
-      <div className="data-panel full-span">
-        <div className="panel-header">
-          <strong>Routes and Nets</strong>
-          <span>{module.nets.length} nets</span>
-        </div>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Net</th>
-              <th>Width</th>
-              <th>Source</th>
-              <th>Targets</th>
-            </tr>
-          </thead>
-          <tbody>
-            {module.nets.map((net) => (
-              <tr key={net.id}>
-                <td>{net.name}</td>
-                <td>{net.width ?? "1"}</td>
-                <td>{net.from.instanceId ?? "top"}:{net.from.portId}</td>
-                <td>{net.to.map((target) => `${target.instanceId ?? "top"}:${target.portId}`).join(", ")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function SimulationWorkspace({
-  module,
-  status,
-}: {
-  module?: ModuleModel;
-  status: string;
-}) {
-  return (
-    <div className="workspace-view">
-      <div className="data-panel">
-        <div className="panel-header">
-          <strong>Simulation</strong>
-          <span>{module?.name ?? "No module"}</span>
-        </div>
-        <table className="property-table">
-          <tbody>
-            <tr>
-              <th>Clock</th>
-              <td>{module?.fsms?.[0]?.clock ?? "clk"}</td>
-            </tr>
-            <tr>
-              <th>Reset</th>
-              <td>{module?.fsms?.[0]?.reset ?? "rst_n"}</td>
-            </tr>
-            <tr>
-              <th>Status</th>
-              <td>{status}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div className="data-panel">
-        <div className="panel-header">
-          <strong>Run Controls</strong>
-          <span>local</span>
-        </div>
-        <div className="control-grid">
-          <button>Compile testbench</button>
-          <button>Run simulation</button>
-          <button>Open waveform</button>
-          <button>Stop</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function PluginsWorkspace() {
-  const plugins = [
-    ["HDL Importer", "enabled", "VHDL, Verilog, SystemVerilog"],
-    ["OSS CAD Suite", "enabled", "Local synthesis and simulation tools"],
-    ["VS Code Extension", "enabled", "Diagram and source navigation"],
-  ];
-
-  return (
-    <div className="workspace-view">
-      <div className="data-panel full-span">
-        <div className="panel-header">
-          <strong>Plugins</strong>
-          <span>{plugins.length} available</span>
-        </div>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>State</th>
-              <th>Capability</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plugins.map(([name, state, capability]) => (
-              <tr key={name}>
-                <td>{name}</td>
-                <td>{state}</td>
-                <td>{capability}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function BottomPanel({
-  diagnostics,
-  status,
-  project,
-}: {
-  diagnostics: Diagnostic[];
-  status: string;
-  project: ProjectModel;
-}) {
-  return (
-    <section className="bottom-panel">
-      <div className="bottom-tabs">
-        <button className="active">Problems</button>
-        <button>Output</button>
-        <button>Build</button>
-        <button>Tests</button>
-      </div>
-      <div className="bottom-content">
-        <span>{diagnostics.length} diagnostics</span>
-        <span>{status}</span>
-        <span>{project.modules.length} modules loaded</span>
-      </div>
-    </section>
   );
 }

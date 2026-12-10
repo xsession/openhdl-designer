@@ -1,0 +1,294 @@
+// The hardware design diagram: component instances with bus interfaces, interconnections and ad hoc nets.
+import {
+  Background, Controls, Handle, MiniMap, Panel as FlowPanel, Position, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow,
+  type Connection, type Edge, type Node, type NodeProps, type NodeTypes,
+} from "@xyflow/react";
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import {
+  createId, findBus, modesCompatible, resolveInterface,
+  type BusInterface, type Instance, type InterfaceMode, type ModuleModel, type NetEndpoint, type Port, type ProjectModel,
+} from "@openhdl/model";
+import { Icon, ToolButton } from "./ui";
+
+export type DesignSelection = { kind: "instance" | "interconnection" | "net" | "interface"; id: string } | undefined;
+type Props = {
+  project: ProjectModel; module: ModuleModel; update: (module: ModuleModel) => void;
+  selection: DesignSelection; onSelect: (selection: DesignSelection) => void; onOpenModule: (name: string) => void; onStatus: (text: string) => void;
+};
+type Row = { key: string; handle: string; label: string; kind: "bus" | "port"; mode?: InterfaceMode; busName?: string; connected: boolean; side: "left" | "right" };
+type ComponentData = { name: string; module: string; vlnv?: string; kind: string; missing: boolean; hierarchical: boolean; rows: Row[] };
+type EndData = { label: string; kind: "bus" | "port"; mode?: InterfaceMode; busName?: string; side: "left" | "right"; handle: string; connected: boolean };
+type LaneData = { label: string; width: number; height: number };
+
+const outward = (mode: InterfaceMode) => mode === "master" || mode === "mirroredSlave";
+const busShort = (busType: string) => busType.split(":")[2] ?? busType;
+const moduleOf = (project: ProjectModel, i: Instance) => project.modules.find((m) => m.name === i.module || m.id === i.module);
+
+function RowView({ row }: { row: Row }) {
+  return (
+    <div className={`df-row df-${row.side} df-${row.kind}${row.connected ? " connected" : ""}`}>
+      <Handle id={row.handle} type="source" position={row.side === "left" ? Position.Left : Position.Right}
+        className={row.kind === "bus" ? `df-bus-handle mode-${row.mode} bus-${row.busName}` : "df-port-handle"} />
+      <span className="df-row-label" title={row.kind === "bus" ? `${row.label}: ${row.busName} ${row.mode}` : row.label}>{row.label}</span>
+      {row.kind === "bus" && <span className="df-row-bus">{row.busName}</span>}
+    </div>
+  );
+}
+
+function ComponentNode({ data, selected }: NodeProps<Node<ComponentData, "component">>) {
+  const left = data.rows.filter((r) => r.side === "left"), right = data.rows.filter((r) => r.side === "right");
+  return (
+    <div className={`df-component kind-${data.kind}${data.hierarchical ? " hierarchical" : ""}${data.missing ? " missing" : ""}${selected ? " selected" : ""}`}>
+      <header>
+        <strong>{data.name}</strong>
+        <span>{data.module}{data.missing ? " (unresolved)" : ""}</span>
+      </header>
+      <div className="df-sides">
+        <div className="df-side">{left.map((r) => <RowView key={r.key} row={r} />)}</div>
+        <div className="df-side">{right.map((r) => <RowView key={r.key} row={r} />)}</div>
+      </div>
+      {data.vlnv && <footer>{data.vlnv}</footer>}
+    </div>
+  );
+}
+
+function EndNode({ data, selected }: NodeProps<Node<EndData, "end">>) {
+  return (
+    <div className={`df-end df-end-${data.kind} df-end-${data.side}${data.connected ? " connected" : ""}${selected ? " selected" : ""}${data.mode ? ` mode-${data.mode}` : ""}`}>
+      <span className="df-end-label">{data.label}</span>
+      {data.busName && <span className="df-row-bus">{data.busName}</span>}
+      <Handle id={data.handle} type="source" position={data.side === "left" ? Position.Right : Position.Left}
+        className={data.kind === "bus" ? `df-bus-handle mode-${data.mode} bus-${data.busName}` : "df-port-handle"} />
+    </div>
+  );
+}
+
+function LaneNode({ data }: NodeProps<Node<LaneData, "lane">>) {
+  return <div className="df-lane" style={{ width: data.width, height: data.height }}><span>{data.label}</span></div>;
+}
+
+const nodeTypes: NodeTypes = { component: ComponentNode, end: EndNode, lane: LaneNode };
+const ROW = 24, HEAD = 46, COMPONENT_WIDTH = 250;
+
+function Canvas({ project, module, update, selection, onSelect, onOpenModule, onStatus }: Props) {
+  const flow = useReactFlow();
+  const [allPorts, setAllPorts] = useState(false);
+  const [toAdd, setToAdd] = useState("");
+  const candidates = project.modules.filter((m) => m.id !== module.id);
+
+  const graph = useMemo(() => {
+    const interconnections = module.interconnections ?? [];
+    const usedInterfaces = new Set(interconnections.flatMap((c) => [`${c.a.instanceId ?? ""}/${c.a.busInterface}`, `${c.b.instanceId ?? ""}/${c.b.busInterface}`]));
+    const portKey = (e: NetEndpoint) => `${e.instanceId ?? ""}/${e.portId}`;
+    const netPorts = new Set(module.nets.flatMap((n) => [n.from, ...n.to]).map(portKey));
+    const nodes: Node[] = [];
+    let maxX = 600, maxY = 300, minY = 0;
+
+    for (const instance of module.instances) {
+      const definition = moduleOf(project, instance);
+      const interfaces = definition?.busInterfaces ?? [];
+      const mapped = new Set(interfaces.flatMap((b) => b.portMaps.map((m) => m.physical)));
+      const rows: Row[] = interfaces.map((b: BusInterface) => ({
+        key: `if:${b.name}`, handle: `if:${b.name}`, label: b.name, kind: "bus", mode: b.mode, busName: busShort(b.busType),
+        connected: usedInterfaces.has(`${instance.id}/${b.name}`), side: outward(b.mode) ? "right" : "left",
+      }));
+      for (const p of instance.ports) {
+        const inNet = netPorts.has(`${instance.id}/${p.id}`) || netPorts.has(`${instance.id}/${p.name}`);
+        if (mapped.has(p.name) && !allPorts && !inNet) continue;
+        rows.push({ key: p.id, handle: p.id, label: `${p.name}${p.width ? `[${p.width}]` : ""}`, kind: "port", connected: inNet, side: p.direction === "output" ? "right" : "left" });
+      }
+      const height = HEAD + Math.max(rows.filter((r) => r.side === "left").length, rows.filter((r) => r.side === "right").length, 1) * ROW + 26;
+      maxX = Math.max(maxX, instance.position.x + COMPONENT_WIDTH); maxY = Math.max(maxY, instance.position.y + height); minY = Math.min(minY, instance.position.y);
+      const data: ComponentData = { name: instance.name, module: instance.module, kind: definition?.kind ?? "blackbox", missing: !definition, hierarchical: (definition?.instances.length ?? 0) > 0,
+        vlnv: definition?.vlnv ? `${definition.vlnv.vendor}:${definition.vlnv.library}:${definition.vlnv.version}` : undefined, rows };
+      nodes.push({ id: instance.id, type: "component", position: instance.position, data, selected: selection?.kind === "instance" && selection.id === instance.id, style: { width: COMPONENT_WIDTH } });
+    }
+
+    const ownMapped = new Set((module.busInterfaces ?? []).flatMap((b) => b.portMaps.map((m) => m.physical)));
+    const ends: Array<{ id: string; data: EndData }> = [];
+    for (const b of module.busInterfaces ?? []) ends.push({ id: `hif:${b.name}`, data: { label: b.name, kind: "bus", mode: b.mode, busName: busShort(b.busType), side: outward(b.mode) ? "right" : "left", handle: `if:${b.name}`, connected: usedInterfaces.has(`/${b.name}`) } });
+    for (const p of module.ports) {
+      const inNet = netPorts.has(`/${p.id}`) || netPorts.has(`/${p.name}`);
+      if (ownMapped.has(p.name) && !allPorts && !inNet) continue;
+      ends.push({ id: `port:${p.id}`, data: { label: `${p.name}${p.width ? `[${p.width}]` : ""}`, kind: "port", side: p.direction === "output" ? "right" : "left", handle: p.id, connected: inNet } });
+    }
+    const leftX = -40, rightX = maxX + 130, top = Math.min(minY, 0) - 20;
+    let yl = top + 44, yr = top + 44;
+    for (const end of ends) {
+      const left = end.data.side === "left";
+      nodes.push({ id: end.id, type: "end", position: { x: left ? leftX : rightX, y: left ? yl : yr }, data: end.data, draggable: false, selected: selection?.kind === "interface" && selection.id === end.id });
+      if (left) yl += 38; else yr += 38;
+    }
+    const laneHeight = Math.max(maxY, yl, yr) - top + 40;
+    const lane = (id: string, label: string, x: number, width: number): Node => ({ id, type: "lane", position: { x, y: top }, data: { label, width, height: laneHeight } as LaneData, draggable: false, selectable: false, zIndex: -1, focusable: false });
+    nodes.unshift(lane("lane:in", "Design inputs", leftX - 30, 220), lane("lane:components", "Components", leftX + 210, rightX - leftX - 230), lane("lane:out", "Design outputs", rightX - 10, 220));
+
+    const edges: Edge[] = [];
+    const endOf = (ref: { instanceId?: string; busInterface: string }) => {
+      const resolved = resolveInterface(project, module, ref);
+      const name = resolved?.iface.name ?? ref.busInterface;
+      const instance = ref.instanceId ? module.instances.find((i) => i.id === ref.instanceId || i.name === ref.instanceId) : undefined;
+      return { node: ref.instanceId ? instance?.id ?? ref.instanceId : `hif:${name}`, handle: `if:${name}`, resolved };
+    };
+    for (const c of interconnections) {
+      const a = endOf(c.a), b = endOf(c.b);
+      const bus = busShort(a.resolved?.iface.busType ?? b.resolved?.iface.busType ?? "");
+      const light = bus === "clock" || bus === "reset" || bus === "interrupt";
+      edges.push({ id: `ic:${c.id}`, source: a.node, sourceHandle: a.handle, target: b.node, targetHandle: b.handle, type: "smoothstep", className: `df-edge-bus bus-${bus}`,
+        label: light ? undefined : `${c.name} (${bus})`, selected: selection?.kind === "interconnection" && selection.id === c.id, style: { strokeWidth: light ? 1.6 : 3.2 } });
+    }
+    const portEnd = (e: NetEndpoint) => {
+      if (e.instanceId) { const instance = module.instances.find((i) => i.id === e.instanceId || i.name === e.instanceId); const port = instance?.ports.find((p) => p.id === e.portId || p.name === e.portId); return { node: instance?.id ?? e.instanceId, handle: port?.id ?? e.portId }; }
+      const port = module.ports.find((p) => p.id === e.portId || p.name === e.portId);
+      return { node: `port:${port?.id ?? e.portId}`, handle: port?.id ?? e.portId };
+    };
+    for (const n of module.nets) n.to.forEach((sink, k) => {
+      const a = portEnd(n.from), b = portEnd(sink);
+      edges.push({ id: `net:${n.id}:${k}`, source: a.node, sourceHandle: a.handle, target: b.node, targetHandle: b.handle, type: "smoothstep", className: "df-edge-net",
+        label: k === 0 ? `${n.name}${n.width ? `[${n.width}]` : ""}` : undefined, selected: selection?.kind === "net" && selection.id === n.id, style: { strokeWidth: n.width ? 2 : 1.2 } });
+    });
+    return { nodes, edges };
+  }, [project, module, allPorts, selection]);
+
+  const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(graph.edges);
+  useEffect(() => setNodes(graph.nodes), [graph.nodes, setNodes]);
+  useEffect(() => setEdges(graph.edges), [graph.edges, setEdges]);
+
+  const addInstance = useCallback((name: string, position?: { x: number; y: number }) => {
+    const definition = project.modules.find((m) => m.name === name);
+    if (!definition) return;
+    if (definition.id === module.id) return onStatus("A design cannot contain itself");
+    let instanceName = `u_${definition.name}`;
+    for (let n = 1; module.instances.some((i) => i.name === instanceName); n++) instanceName = `u_${definition.name}_${n}`;
+    const at = position ?? { x: 260 + (module.instances.length % 3) * 320, y: 60 + Math.floor(module.instances.length / 3) * 260 };
+    const instance: Instance = { id: createId(), name: instanceName, module: definition.name, position: at, ports: definition.ports.map((p) => ({ ...p, id: createId() })), connections: {}, parameters: {} };
+    update({ ...module, kind: module.kind === "text" || module.kind === "blackbox" ? "block" : module.kind, instances: [...module.instances, instance] });
+    onSelect({ kind: "instance", id: instance.id });
+    onStatus(`Added ${instanceName}`);
+  }, [project, module, update, onSelect, onStatus]);
+
+  const connect = (c: Connection) => {
+    if (!c.source || !c.target || !c.sourceHandle || !c.targetHandle) return;
+    const busA = c.sourceHandle.startsWith("if:"), busB = c.targetHandle.startsWith("if:");
+    if (busA !== busB) return onStatus("Join a bus interface with a bus interface, or a port with a port");
+    const instanceId = (node: string) => (node.startsWith("hif:") || node.startsWith("port:") ? undefined : node);
+    if (busA) {
+      const a = { instanceId: instanceId(c.source), busInterface: c.sourceHandle.slice(3) }, b = { instanceId: instanceId(c.target), busInterface: c.targetHandle.slice(3) };
+      const ra = resolveInterface(project, module, a), rb = resolveInterface(project, module, b);
+      if (!ra || !rb) return;
+      if (!a.instanceId && !b.instanceId) return onStatus("Two interfaces of the design itself cannot be joined");
+      if (ra.iface.busType !== rb.iface.busType) return onStatus(`Different buses: ${busShort(ra.iface.busType)} and ${busShort(rb.iface.busType)}`);
+      const hierarchical = !a.instanceId || !b.instanceId;
+      if (!modesCompatible(ra.iface.mode, rb.iface.mode, hierarchical)) return onStatus(hierarchical ? `Across the hierarchy the modes must be equal (${ra.iface.mode} and ${rb.iface.mode})` : `A ${ra.iface.mode} cannot be joined with a ${rb.iface.mode}`);
+      if ((module.interconnections ?? []).some((x) => [x.a, x.b].every((e) => [a, b].some((n) => n.instanceId === e.instanceId && n.busInterface === e.busInterface)))) return;
+      const name = `${ra.instanceName ?? ra.iface.name}_${rb.instanceName ?? rb.iface.name}_${busShort(ra.iface.busType)}`;
+      const id = createId();
+      update({ ...module, interconnections: [...(module.interconnections ?? []), { id, name, a, b }] });
+      onSelect({ kind: "interconnection", id });
+      return onStatus(`Connected ${busShort(ra.iface.busType)}: ${ra.instanceName ?? "design"}.${ra.iface.name} to ${rb.instanceName ?? "design"}.${rb.iface.name}`);
+    }
+    const end = (node: string, handle: string) => {
+      const inst = instanceId(node);
+      const port: Port | undefined = inst ? module.instances.find((i) => i.id === inst)?.ports.find((p) => p.id === handle) : module.ports.find((p) => p.id === handle);
+      return port && { endpoint: { instanceId: inst, portId: handle } as NetEndpoint, port, drives: inst ? port.direction === "output" : port.direction === "input" };
+    };
+    const a = end(c.source, c.sourceHandle), b = end(c.target, c.targetHandle);
+    if (!a || !b) return;
+    if (a.drives === b.drives && a.port.direction !== "inout" && b.port.direction !== "inout") return onStatus(a.drives ? "Both ends drive: a net has one driver" : "Neither end drives the net");
+    const [driver, sink] = a.drives ? [a, b] : [b, a];
+    const same = (x: NetEndpoint, y: NetEndpoint) => x.instanceId === y.instanceId && x.portId === y.portId;
+    const existing = module.nets.find((n) => same(n.from, driver.endpoint));
+    if (existing) {
+      if (existing.to.some((t) => same(t, sink.endpoint))) return;
+      update({ ...module, nets: module.nets.map((n) => (n === existing ? { ...n, to: [...n.to, sink.endpoint] } : n)) });
+      return onSelect({ kind: "net", id: existing.id });
+    }
+    const top = !driver.endpoint.instanceId ? driver.port : !sink.endpoint.instanceId ? sink.port : undefined;
+    let name = top?.name ?? driver.port.name;
+    for (let n = 1; !top && (module.nets.some((x) => x.name === name) || module.ports.some((p) => p.name === name)); n++) name = `${driver.port.name}_${n}`;
+    const id = createId();
+    update({ ...module, nets: [...module.nets, { id, name, width: driver.port.width, from: driver.endpoint, to: [sink.endpoint] }] });
+    onSelect({ kind: "net", id });
+  };
+
+  const remove = ({ nodes: gone, edges: lost }: { nodes: Node[]; edges: Edge[] }) => {
+    const instances = new Set(gone.filter((n) => n.type === "component").map((n) => n.id));
+    const connections = new Set(lost.filter((e) => e.id.startsWith("ic:")).map((e) => e.id.slice(3)));
+    const sinks = new Map<string, Set<number>>();
+    for (const e of lost) if (e.id.startsWith("net:")) { const [, id, k] = e.id.split(":"); if (!sinks.has(id)) sinks.set(id, new Set()); sinks.get(id)!.add(Number(k)); }
+    update({
+      ...module,
+      instances: module.instances.filter((i) => !instances.has(i.id)),
+      interconnections: (module.interconnections ?? []).filter((c) => !connections.has(c.id) && !instances.has(c.a.instanceId ?? "") && !instances.has(c.b.instanceId ?? "")),
+      nets: module.nets.map((n) => ({ ...n, to: n.to.filter((t, k) => !sinks.get(n.id)?.has(k) && !instances.has(t.instanceId ?? "")) })).filter((n) => n.to.length > 0 && !instances.has(n.from.instanceId ?? "")),
+    });
+    onSelect(undefined);
+  };
+
+  const layout = () => {
+    const level = new Map(module.instances.map((i) => [i.id, 0]));
+    const links: Array<[string, string]> = [];
+    for (const c of module.interconnections ?? []) {
+      const a = resolveInterface(project, module, c.a), b = resolveInterface(project, module, c.b);
+      if (!c.a.instanceId || !c.b.instanceId || !a || !b) continue;
+      const bus = findBus(project, a.iface.busType);
+      if (!bus?.addressable && busShort(a.iface.busType) !== "axi4stream") continue;
+      links.push(outward(a.iface.mode) ? [c.a.instanceId, c.b.instanceId] : [c.b.instanceId, c.a.instanceId]);
+    }
+    for (const n of module.nets) for (const t of n.to) if (n.from.instanceId && t.instanceId) links.push([n.from.instanceId, t.instanceId]);
+    for (let pass = 0; pass < module.instances.length; pass++) for (const [from, to] of links) if (from !== to && (level.get(to) ?? 0) <= (level.get(from) ?? 0) && (level.get(from) ?? 0) < module.instances.length) level.set(to, (level.get(from) ?? 0) + 1);
+    const columns = new Map<number, number>();
+    update({ ...module, instances: module.instances.map((i) => {
+      const column = level.get(i.id) ?? 0, y = columns.get(column) ?? 40;
+      const definition = moduleOf(project, i);
+      const rows = Math.max((definition?.busInterfaces ?? []).length + 2, 4);
+      columns.set(column, y + HEAD + rows * ROW + 70);
+      return { ...i, position: { x: 260 + column * 340, y } };
+    }) });
+    setTimeout(() => flow.fitView({ padding: 0.12, duration: 300 }), 50);
+  };
+
+  const onDrop = (event: DragEvent) => {
+    const name = event.dataTransfer.getData("application/openhdl-module");
+    if (!name) return;
+    event.preventDefault();
+    addInstance(name, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+  };
+
+  return (
+    <ReactFlow
+      nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect} onDelete={remove}
+      connectionMode={"loose" as never} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.15} deleteKeyCode={["Delete", "Backspace"]} snapToGrid snapGrid={[10, 10]}
+      onNodeDragStop={(_, node) => node.type === "component" && update({ ...module, instances: module.instances.map((i) => (i.id === node.id ? { ...i, position: node.position } : i)) })}
+      onNodeClick={(_, node) => onSelect(node.type === "component" ? { kind: "instance", id: node.id } : node.type === "end" ? { kind: "interface", id: node.id } : undefined)}
+      onEdgeClick={(_, edge) => onSelect(edge.id.startsWith("ic:") ? { kind: "interconnection", id: edge.id.slice(3) } : { kind: "net", id: edge.id.split(":")[1] })}
+      onPaneClick={() => onSelect(undefined)}
+      onNodeDoubleClick={(_, node) => { if (node.type === "component") onOpenModule((node.data as ComponentData).module); }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("application/openhdl-module")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }} onDrop={onDrop}
+    >
+      <Background gap={20} size={1} />
+      <Controls showInteractive={false} />
+      <MiniMap pannable zoomable nodeClassName={(n) => `mini-${n.type}`} />
+      <FlowPanel position="top-left" className="df-toolbar">
+        <select value={toAdd} onChange={(e) => setToAdd(e.target.value)} aria-label="Component to add">
+          <option value="">Add component…</option>
+          {candidates.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+        </select>
+        <ToolButton icon="plus" label="Add instance" disabled={!toAdd} onClick={() => addInstance(toAdd)} />
+        <ToolButton icon="design" label="Arrange by data flow" onClick={layout} />
+        <ToolButton icon="pins" label={allPorts ? "Show only ad hoc ports" : "Show all ports"} active={allPorts} onClick={() => setAllPorts((v) => !v)} />
+        <span className="df-legend">
+          <i className="df-bus-handle mode-master" /> master <i className="df-bus-handle mode-slave" /> slave <i className="df-bus-handle mode-mirroredMaster" /> mirrored <i className="df-port-handle" /> port
+        </span>
+      </FlowPanel>
+      {module.instances.length === 0 && (
+        <FlowPanel position="top-center" className="df-hint"><Icon name="library" /> Drag components here from the library, or choose one above. Drag between two bus interfaces to connect a whole bus.</FlowPanel>
+      )}
+    </ReactFlow>
+  );
+}
+
+export function DesignCanvas(props: Props) {
+  return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>;
+}

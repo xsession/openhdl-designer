@@ -23,14 +23,18 @@ function requireExists(p:string){try{return existsSync(p)}catch{return false}}
 export function suiteEnvironment(base:NodeJS.ProcessEnv=process.env):NodeJS.ProcessEnv {
   const root=suiteRoot(); if(!root)return {...base};
   const bin=path.join(root,'bin');
-  const lib=path.join(root,'lib');
   const python=path.join(root,'py3bin');
-  return {...base,OSS_CAD_SUITE_ROOT:root,PATH:[bin,python,base.PATH].filter(Boolean).join(path.delimiter),LD_LIBRARY_PATH:[lib,base.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter)};
+  return {...base,OSS_CAD_SUITE_ROOT:root,PATH:[bin,python,base.PATH].filter(Boolean).join(path.delimiter)};   // no LD_LIBRARY_PATH: the suite's launchers find their own libraries, and the system shell they run in must not load them
 }
-export async function detectSuite():Promise<SuiteInfo>{
+let detected:{at:number;info:Promise<SuiteInfo>}|undefined;
+/** The tools found; asked again at most once a minute, since every tool is run for its version. */
+export function detectSuite():Promise<SuiteInfo>{
+  if(!detected||Date.now()-detected.at>60_000)detected={at:Date.now(),info:probeSuite()};
+  return detected.info;
+}
+async function probeSuite():Promise<SuiteInfo>{
   const root=suiteRoot(); const env=suiteEnvironment();
-  const tools:ToolInfo[]=[];
-  for(const name of OSS_TOOLS) tools.push(await inspect(name,env));
+  const tools=await Promise.all(OSS_TOOLS.map(name=>inspect(name,env)));
   return {provider:root?'oss-cad-suite':'system',root,bin:root?path.join(root,'bin'):undefined,environment:root?path.join(root,process.platform==='win32'?'environment.bat':'environment'):undefined,tools};
 }
 async function inspect(name:string,env:NodeJS.ProcessEnv):Promise<ToolInfo>{
