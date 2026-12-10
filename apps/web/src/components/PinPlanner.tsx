@@ -21,7 +21,9 @@ function genericPins(shape: string): DevicePin[] {
 }
 
 function PackageView({ pins, assigned, selected, onPick }: { pins: DevicePin[]; assigned: Map<string, string>; selected?: string; onPick: (pin: DevicePin) => void }) {
-  const grid = pins.every((p) => /^[A-Z]{1,2}\d+$/.test(p.name));
+  const number = (name: string) => Number(name.replace(/^P/i, ""));           // leaded packages: 12 or P12
+  const leaded = pins.every((p) => /^P?\d+$/i.test(p.name));
+  const grid = !leaded && pins.every((p) => /^[A-Z]{1,2}\d+$/.test(p.name));
   const cell = (pin: DevicePin, x: number, y: number, size: number, round: boolean) => {
     const signal = assigned.get(pin.name.toUpperCase());
     const cls = `pin ${signal ? "used" : ""} kind-${pin.kind}${selected === pin.name ? " selected" : ""}`;
@@ -48,8 +50,8 @@ function PackageView({ pins, assigned, selected, onPick }: { pins: DevicePin[]; 
       </svg>
     );
   }
-  const numeric = pins.filter((p) => /^\d+$/.test(p.name)).sort((a, b) => Number(a.name) - Number(b.name));
-  const total = Math.max(4, ...numeric.map((p) => Number(p.name)));
+  const numeric = pins.filter((p) => /^P?\d+$/i.test(p.name)).sort((a, b) => number(a.name) - number(b.name));
+  const total = Math.ceil(Math.max(4, ...numeric.map((p) => number(p.name))) / 4) * 4;
   const perSide = Math.ceil(total / 4), step = Math.max(9, Math.min(18, 520 / perSide)), side = perSide * step, margin = 40;
   const at = (n: number) => {
     const k = n - 1, s = Math.floor(k / perSide), i = k % perSide + 0.5;
@@ -62,7 +64,7 @@ function PackageView({ pins, assigned, selected, onPick }: { pins: DevicePin[]; 
     <svg className="package" viewBox={`0 0 ${side + margin * 2} ${side + margin * 2}`} style={{ maxWidth: side + margin * 2 }} role="img" aria-label="Package top view">
       <rect className="body" x={margin} y={margin} width={side} height={side} rx={4} />
       <circle className="mark" cx={margin + 12} cy={margin + 12} r={4} />
-      {numeric.map((p) => { const [x, y] = at(Number(p.name)); return cell(p, x, y, step * 0.8, false); })}
+      {numeric.map((p) => { const [x, y] = at(number(p.name)); return cell(p, x, y, step * 0.8, false); })}
       {[1, perSide + 1, 2 * perSide + 1, 3 * perSide + 1].filter((n) => n <= total).map((n) => { const [x, y] = at(n); return <text key={n} className="axis" x={x + (n === 1 ? -14 : n > 2 * perSide && n <= 3 * perSide ? 14 : 0)} y={y + (n > perSide && n <= 2 * perSide ? 16 : n > 3 * perSide ? -10 : 3)} textAnchor="middle">{n}</text>; })}
     </svg>
   );

@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { demoSoc } from '@openhdl/model';
+import { demoSoc, guessSpiPins, migrateProject } from '@openhdl/model';
 import { parseVcd } from '@openhdl/wave';
-import { forceDebug, loaderArguments, startDebug, stepDebug, stopDebug, waveDebug, type DebugState } from '../src/debug';
+import { forceDebug, loaderArguments, spiDebug, startDebug, stepDebug, stopDebug, waveDebug, type DebugState } from '../src/debug';
+import { devicePins, listDevices } from '../src/devices';
 
 const suite = process.env.OSS_CAD_SUITE_ROOT;
 const tool = (name: string) => (suite && existsSync(path.join(suite, 'bin', name)) ? path.join(suite, 'bin', name) : name);
@@ -29,7 +30,7 @@ describe('debug sessions', () => {
     expect(state.notes.join(' ')).toContain('cable');
   });
 
-  const run = async (model: 'image' | 'rtl') => {
+  const run = async (model: 'image' | 'netlist' | 'rtl') => {
     const project = demoSoc();
     project.debug = { emulatorModel: model };
     let state = await startDebug(project, work, 'emulator');
@@ -58,5 +59,65 @@ describe('debug sessions', () => {
   it.skipIf(!have('iverilog'))('runs the generated HDL on the emulator', async () => { await run('rtl'); }, 60_000);
   it.skipIf(!have('iverilog') || !have('nextpnr-ice40', '--version') || !have('yosys'))('runs the built image on the emulator, like the HDL', async () => {
     expect(await run('image')).toBe(await run('rtl'));
+  }, 180_000);
+  it.skipIf(!have('iverilog') || !have('yosys'))('runs the synthesised netlist on the emulator, like the HDL', async () => {
+    expect(await run('netlist')).toBe(await run('rtl'));
+  }, 180_000);
+
+  // the ECP5 reader comes from the fpga_emulator checkout: FPGA_EMULATOR_HOME names its FPGA-Emulation-Pilot folder
+  it.skipIf(!process.env.FPGA_EMULATOR_HOME || !have('iverilog') || !have('nextpnr-ecp5', '--version') || !have('ecppack', '--help'))('runs a built ECP5 image on the emulator, like the HDL', async () => {
+    const ecp5 = async (model: 'image' | 'rtl') => {
+      const project = demoSoc();
+      project.constraints = { ...project.constraints!, device: { family: 'ECP5', part: 'LFE5U-25F', package: 'CABGA256' }, pins: [{ port: 'rst_n', pull: 'up' }] };   // no locations: nextpnr places the pads
+      project.debug = { emulatorModel: model };
+      let state = await startDebug(project, work, 'emulator');
+      expect(state.stages.filter(s => !s.ok).map(s => `${s.stage}: ${s.output.slice(-600)}`)).toEqual([]);
+      expect(state.notes.filter(n => /not available/.test(n))).toEqual([]);
+      expect(state.model).toBe(model);
+      state = await stepDebug(state.id, 200_000);
+      const counted = leds(state);
+      await stopDebug(state.id);
+      return counted;
+    };
+    const image = await ecp5('image');
+    expect(image).not.toBe('00000000');
+    expect(image).toBe(await ecp5('rtl'));
+  }, 300_000);
+
+  const bridge = () => migrateProject(JSON.parse(readFileSync(path.resolve(__dirname, '../../../examples/spartan6-spi-bridge/project.ohdl.json'), 'utf8')));
+  it('knows the Spartan-6 devices and their package pins', async () => {
+    const family = (await listDevices()).find(f => f.family === 'Spartan-6')!;
+    expect(family.parts.find(p => p.part === 'xc6slx9')!.packages).toContain('TQG144');
+    const pins = await devicePins('Spartan-6', 'xc6slx9', 'TQG144');
+    expect(pins).toHaveLength(102);
+    expect(pins[0]).toMatchObject({ name: 'P1', bank: '3', function: 'IOB_W62_0' });
+    const used = bridge().constraints!.pins.map(p => p.location);
+    expect(used.every(location => pins.some(pin => pin.name === location))).toBe(true);
+    await expect(devicePins('Spartan-6', 'xc6slx9', 'BGA1')).rejects.toThrow(/no package/);
+  });
+  it('finds the SPI pins of a design by their names', () => {
+    expect(guessSpiPins(bridge())).toEqual({ sclk: 'spi_sclk', mosi: 'spi_mosi', miso: 'spi_miso', cs: 'spi_cs_n' });
+    expect(guessSpiPins(demoSoc())).toBeUndefined();
+  });
+  it.skipIf(!have('iverilog') || !have('yosys'))('plays an SPI master on a Spartan-6 netlist', async () => {
+    const project = bridge();
+    let state = await startDebug(project, work, 'emulator');
+    expect(state.stages.filter(s => !s.ok).map(s => `${s.stage}: ${s.output.slice(-300)}`)).toEqual([]);
+    expect(state.model).toBe('netlist');
+    expect(state.notes.join(' ')).toMatch(/FDRE/);
+    const spi = { ...guessSpiPins(project)!, mode: 0, bits: 16, halfNs: 500 };
+    const frame = async (word: number) => { const got = await spiDebug(state.id, { ...spi, word }); state = got.state; return got.received; };
+    expect(await frame(0x0000)).toBe(0xA6A6);               // ID
+    expect(await frame(0x0100)).toBe(0xA610);               // VERSION
+    await frame(0x8200 | 0x3C);                             // LED = 0x3C
+    expect(leds(state)).toBe('00111100');
+    expect(await frame(0x0200)).toBe(0xA63C);
+    state = await forceDebug(state.id, 'btn[1]', '1');
+    state = await stepDebug(state.id, 2_000);
+    expect(state.pins.find(p => p.name === 'irq')!.value).toBe('1');
+    expect(await frame(0x0300)).toBe(0xA602);
+    state = await stepDebug(state.id, 2_000);
+    expect(state.pins.find(p => p.name === 'irq')!.value).toBe('0');
+    await stopDebug(state.id);
   }, 180_000);
 });

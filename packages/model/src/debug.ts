@@ -13,10 +13,26 @@ export interface DebugHardware {
 }
 export interface DebugSetup {
   target?: DebugTarget;
-  emulatorModel?: 'image' | 'rtl'; // image: the place-and-routed bitstream, decoded; rtl: the generated HDL
+  emulatorModel?: 'image' | 'netlist' | 'rtl'; // image: the place-and-routed bitstream, decoded; netlist: the synthesised cells; rtl: the generated HDL
   sliceNs?: number;               // simulated time per step of a running emulator
   hardware?: DebugHardware;
   probe?: DebugProbe;
+  spi?: DebugSpi;
+}
+/** The SPI master of a debug session: it plays the microcontroller on the design's SPI pins. */
+export interface DebugSpi {
+  sclk?: string; mosi?: string; miso?: string; cs?: string;      // pin names; cs is active low and may be left out
+  mode?: 0 | 1 | 2 | 3;
+  bits?: number;                  // bits a frame, most significant first (default 16)
+  halfNs?: number;                // emulator: half a clock period in ns (default 500)
+}
+/** The SPI pins of the top unit, guessed from their names. */
+export function guessSpiPins(project: ProjectModel): Required<Pick<DebugSpi, 'sclk' | 'mosi' | 'miso' | 'cs'>> | undefined {
+  const bits = pinBits(project);
+  const find = (direction: Port['direction'], pattern: RegExp) => bits.find(b => b.direction === direction && !b.clock && pattern.test(b.name))?.name;
+  const sclk = find('input', /(^|_)(sclk|sck|scl?k)(_|$)|spi_?clk/i), mosi = find('input', /mosi|(^|_)(sdi|si|din)(_|$)/i);
+  const miso = find('output', /miso|(^|_)(sdo|so|dout)(_|$)/i), cs = find('input', /(^|_)(cs|csn|ss|ssn|ncs|nss|sel)(_|$)|chip_?sel/i);
+  return sclk && mosi && miso ? { sclk, mosi, miso, cs: cs ?? '' } : undefined;
 }
 
 export const PROBE_RX = 'dbg_rx', PROBE_TX = 'dbg_tx';

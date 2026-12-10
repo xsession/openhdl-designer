@@ -1,7 +1,7 @@
 // The debug workspace: one design, two targets. The switch chooses the emulator or the physical FPGA; the same
 // controls launch it, the same panel shows the pins and lets inputs be driven.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { physicalPorts, probeEnabled, probeLayout, PROBE_RX, PROBE_TX, type DebugHardware, type DebugSetup, type DebugTarget, type ProjectModel } from "@openhdl/model";
+import { guessSpiPins, physicalPorts, probeEnabled, probeLayout, PROBE_RX, PROBE_TX, type DebugHardware, type DebugSetup, type DebugSpi, type DebugTarget, type ProjectModel } from "@openhdl/model";
 import { parseVcd, type WaveData } from "@openhdl/wave";
 import { api } from "../lib/api";
 import { Cell, Empty, Icon, Pick, Tabs, ToolButton } from "./ui";
@@ -9,7 +9,7 @@ import { WaveView, type WaveRow } from "./WaveView";
 
 interface Stage { stage: string; command: string; ok: boolean; exitCode: number | null; output: string; durationMs: number; skipped?: string }
 interface Pin { name: string; direction: "input" | "output" | "inout"; value: string; clock?: boolean; forceable?: boolean; forced?: boolean }
-interface Session { id: string; target: DebugTarget; model?: "image" | "rtl"; alive: boolean; timeNs?: number; pins: Pin[]; notes: string[]; stages: Stage[]; bitstream?: string; waves: boolean }
+interface Session { id: string; target: DebugTarget; model?: "image" | "netlist" | "rtl"; alive: boolean; timeNs?: number; pins: Pin[]; notes: string[]; stages: Stage[]; bitstream?: string; waves: boolean }
 interface Targets { loader: boolean; cables: Array<{ name: string; description: string }>; serialPorts: string[]; scan: string; emulator: { iverilog: boolean; images: string[] } }
 type Props = { project: ProjectModel; setProject: (next: (p: ProjectModel) => ProjectModel) => void; onStatus: (text: string) => void; onLog: (text: string) => void; launchRequest?: number; onLaunchHandled?: () => void };
 
@@ -53,7 +53,10 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
   const [targets, setTargets] = useState<Targets>();
   const [wave, setWave] = useState<WaveData>();
   const [rows, setRows] = useState<WaveRow[]>([]);
-  const [lower, setLower] = useState<"Pins" | "Waves" | "Launch log">("Pins");
+  const [lower, setLower] = useState<"Pins" | "SPI" | "Waves" | "Launch log">("Pins");
+  const [spiWord, setSpiWord] = useState("0000");
+  const [spiBusy, setSpiBusy] = useState(false);
+  const [spiLog, setSpiLog] = useState<Array<{ n: number; sent: string; received: string; at: string }>>([]);
   const [rate, setRate] = useState<number>();
   const projectRef = useRef(project); projectRef.current = project;
   const sessionRef = useRef(session); sessionRef.current = session;
@@ -81,7 +84,7 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
       const next = await post<Session>("/debug/start", { project: { ...projectRef.current, debug: { ...projectRef.current.debug, target: on } }, target: on });
       setSession(next);
       for (const s of next.stages) onLog(`# ${s.stage} (${s.durationMs} ms, ${s.skipped ? "skipped" : s.ok ? "ok" : `exit ${s.exitCode ?? "killed"}`})\n# ${s.command}\n${s.skipped ?? s.output}`);
-      onStatus(next.alive ? `Debug: ${on === "hardware" ? "the device is loaded" : `emulator ready (${next.model === "image" ? "image model" : "HDL model"})`}` : "Debug: the session did not start");
+      onStatus(next.alive ? `Debug: ${on === "hardware" ? "the device is loaded" : `emulator ready (${next.model === "image" ? "image model" : next.model === "netlist" ? "netlist model" : "HDL model"})`}` : "Debug: the session did not start");
       if (next.alive) { setRunning(true); setLower("Pins"); } else setLower("Launch log");
     } catch (e) { onStatus(`Debug: ${message(e)}`); }
     setBusy("");
@@ -118,6 +121,26 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
     return () => { live = false; };
   }, [running, session?.id, session?.alive, session?.target, slice, onStatus]);
 
+  // the SPI master: pins guessed from their names until chosen
+  const guessed = useMemo(() => guessSpiPins(project), [project]);
+  const spi: DebugSpi = { ...guessed, ...Object.fromEntries(Object.entries(setup.spi ?? {}).filter(([, v]) => v !== undefined && v !== "")) };
+  const setSpi = (patch: Partial<DebugSpi>) => set({ spi: { ...setup.spi, ...patch } });
+  const spiPinNames = (direction: "input" | "output") => physicalPorts(project).filter((p) => p.direction === direction && !(Number(p.width) > 1)).map((p) => p.name);
+  const sendSpi = async () => {
+    if (!session?.alive || !spi.sclk || !spi.mosi || !spi.miso) return;
+    const bits = spi.bits ?? 16, digits = Math.ceil(bits / 4);
+    const word = parseInt(spiWord.replace(/^0x/i, "").replace(/[\s_]/g, "") || "0", 16);
+    if (Number.isNaN(word)) { onStatus("Debug: the frame is not a hexadecimal number"); return; }
+    setRunning(false); setSpiBusy(true);
+    try {
+      const got = await post<{ received: number; state: Session }>("/debug/spi", { id: session.id, ...spi, word });
+      setSession(got.state);
+      const hex = (v: number) => (v >>> 0).toString(16).toUpperCase().padStart(digits, "0").slice(-digits);
+      setSpiLog((log) => [{ n: (log[0]?.n ?? 0) + 1, sent: hex(word), received: hex(got.received), at: got.state.timeNs !== undefined ? time(got.state.timeNs) : "" }, ...log].slice(0, 200));
+    } catch (e) { onStatus(`Debug: ${message(e)}`); }
+    setSpiBusy(false);
+  };
+
   const step = async () => { if (!session?.alive) return; setRunning(false); try { setSession(await post<Session>("/debug/step", { id: session.id, ns: session.target === "emulator" ? slice : 0 })); } catch (e) { onStatus(`Debug: ${message(e)}`); } };
   const force = async (pin: Pin, value: "0" | "1" | "release") => { if (!session?.alive) return; try { setSession(await post<Session>("/debug/force", { id: session.id, pin: pin.name, value })); } catch (e) { onStatus(`Debug: ${message(e)}`); } };
   const loadWaves = async () => {
@@ -151,7 +174,7 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
         <span className="grow" />
         {session?.timeNs !== undefined && session.target === "emulator" && <span className="debug-time mono">t = {time(session.timeNs)}</span>}
         {running && rate !== undefined && session?.target === "emulator" && <span className="dock-meta">{rate >= 1 ? `${rate.toFixed(1)}x` : `1/${Math.round(1 / rate)}`} real time</span>}
-        <span className={`status-chip ${alive ? "ok" : session ? "bad" : ""}`}>{busy ? "starting" : alive ? `${session!.target === "hardware" ? "device" : session!.model === "image" ? "emulator · image" : "emulator · HDL"}${running ? " · running" : " · paused"}` : session ? "stopped" : "no session"}</span>
+        <span className={`status-chip ${alive ? "ok" : session ? "bad" : ""}`}>{busy ? "starting" : alive ? `${session!.target === "hardware" ? "device" : session!.model === "image" ? "emulator · image" : session!.model === "netlist" ? "emulator · netlist" : "emulator · HDL"}${running ? " · running" : " · paused"}` : session ? "stopped" : "no session"}</span>
       </div>
       <div className="debug-main">
         <aside className="debug-side">
@@ -159,8 +182,8 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
           <div className="debug-form">
             {target === "emulator" ? (
               <>
-                <label>Model<Pick value={setup.emulatorModel ?? "image"} options={[{ value: "image", label: "Built image (as on the device)" }, { value: "rtl", label: "Generated HDL (all signals)" }]} onChange={(v) => set({ emulatorModel: v })} /></label>
-                <p className="hint">The image model decodes the bitstream that the build makes, so the emulator runs what the device would run. Image readers here: {targets?.emulator.images.join(", ") ?? "…"}. Other devices fall back to the HDL.</p>
+                <label>Model<Pick value={setup.emulatorModel ?? "image"} options={[{ value: "image", label: "Built image (as on the device)" }, { value: "netlist", label: "Synthesised netlist (device cells)" }, { value: "rtl", label: "Generated HDL (all signals)" }]} onChange={(v) => set({ emulatorModel: v })} /></label>
+                <p className="hint">The image model decodes the bitstream that the build makes, so the emulator runs what the device would run. Image readers here: {targets?.emulator.images.join(", ") ?? "…"}. Other devices run the synthesised netlist on the family's cell models (Spartan-6, 7-series, Gowin), and the HDL when there are none.</p>
                 {targets && !targets.emulator.iverilog && <p className="hint bad">Icarus Verilog was not found: the emulator cannot start.</p>}
               </>
             ) : (
@@ -198,7 +221,7 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
           </div>
         </aside>
         <div className="debug-body">
-          <Tabs small items={["Pins", "Waves", "Launch log"] as const} value={lower} onChange={setLower} />
+          <Tabs small items={["Pins", "SPI", "Waves", "Launch log"] as const} value={lower} onChange={setLower} />
           {lower === "Pins" && (
             <div className="debug-pins">
               {!session ? <Empty>{busy || <>Choose the target with the switch and press <b>Launch</b>. The design is built, then started on the emulator or loaded into the device. Switching the target while a session runs moves the design to the other one.</>}</Empty> : (
@@ -224,6 +247,29 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
                   ))}
                 </>
               )}
+            </div>
+          )}
+          {lower === "SPI" && (
+            <div className="debug-spi">
+              <p className="debug-note">An SPI master on the design's pins: it plays the microcontroller. Each frame is clocked in bit by bit, most significant bit first; chip select is active low.</p>
+              <div className="debug-spi-form">
+                {(["sclk", "mosi", "miso", "cs"] as const).map((role) => (
+                  <label key={role}>{role === "cs" ? "CS" : role.toUpperCase()}<Pick value={spi[role] ?? ""} options={[{ value: "", label: role === "cs" ? "(none)" : "choose…" }, ...spiPinNames(role === "miso" ? "output" : "input").map((n) => ({ value: n, label: n }))]} onChange={(v) => setSpi({ [role]: v || undefined })} /></label>
+                ))}
+                <label>Mode<Pick value={String(spi.mode ?? 0)} options={["0", "1", "2", "3"].map((m) => ({ value: m, label: m }))} onChange={(v) => setSpi({ mode: Number(v) as 0 | 1 | 2 | 3 })} /></label>
+                <label>Bits<Cell type="number" width={64} value={spi.bits ?? 16} onChange={(v) => setSpi({ bits: Math.max(1, Math.min(32, Number(v) || 16)) })} /></label>
+                {target === "emulator" && <label>Half period ns<Cell type="number" width={88} value={spi.halfNs ?? 500} onChange={(v) => setSpi({ halfNs: Math.max(1, Number(v) || 500) })} /></label>}
+              </div>
+              <div className="debug-spi-send">
+                <label>Frame (hex)<input className="cell mono" value={spiWord} placeholder="0000" onChange={(e) => setSpiWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void sendSpi(); }} /></label>
+                <ToolButton text primary label={spiBusy ? "Sending…" : "Send"} disabled={!alive || spiBusy || !spi.sclk || !spi.mosi || !spi.miso} onClick={() => void sendSpi()} />
+                <span className="dock-meta">{!alive ? "Launch a session first." : !spi.sclk || !spi.mosi || !spi.miso ? "Choose the SPI pins." : `${spi.bits ?? 16} bits, mode ${spi.mode ?? 0}`}</span>
+              </div>
+              <table className="debug-spi-log">
+                <thead><tr><th>#</th><th>sent (MOSI)</th><th>received (MISO)</th><th>at</th></tr></thead>
+                <tbody>{spiLog.map((row) => <tr key={row.n}><td>{row.n}</td><td className="mono">0x{row.sent}</td><td className="mono">0x{row.received}</td><td className="mono">{row.at}</td></tr>)}</tbody>
+              </table>
+              {spiLog.length === 0 && <Empty>No frame sent yet.</Empty>}
             </div>
           )}
           {lower === "Waves" && (

@@ -1,0 +1,340 @@
+{
+  "schemaVersion": 2,
+  "name": "spartan6-spi-bridge",
+  "top": "8e38007e-74ef-430f-b8fa-20d05bb9459d",
+  "modules": [
+    {
+      "schemaVersion": 2,
+      "id": "8e38007e-74ef-430f-b8fa-20d05bb9459d",
+      "name": "spi_bridge",
+      "language": "verilog",
+      "kind": "block",
+      "library": "work",
+      "generics": [],
+      "ports": [
+        {
+          "id": "18ac7e7c-68c3-415e-b73d-4e753bfb7a9b",
+          "name": "clk",
+          "direction": "input",
+          "type": "logic",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "56c02460-ca60-4e54-a523-39e6a1011698",
+          "name": "rst_n",
+          "direction": "input",
+          "type": "logic",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "2d460ab0-6c43-48b9-910d-bcaf2b3bd2b0",
+          "name": "spi_sclk",
+          "direction": "input",
+          "type": "logic",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "a4028df5-014b-4bfe-8cad-0c997899893f",
+          "name": "spi_mosi",
+          "direction": "input",
+          "type": "logic",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "e01b47a1-2b2b-4216-8f15-0d001d57677f",
+          "name": "spi_cs_n",
+          "direction": "input",
+          "type": "logic",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "b1a1806c-3b63-43ee-84a4-954904b59ad2",
+          "name": "spi_miso",
+          "direction": "output",
+          "type": "logic",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "54972220-4684-4fea-8596-14d3e242e6db",
+          "name": "btn",
+          "direction": "input",
+          "type": "logic",
+          "width": "4",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "fa50d254-443d-41dd-ae64-953322255470",
+          "name": "led",
+          "direction": "output",
+          "type": "logic",
+          "width": "8",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        },
+        {
+          "id": "6801c92f-5648-41ae-9610-9f592fe25f71",
+          "name": "irq",
+          "direction": "output",
+          "type": "logic",
+          "anchor": {
+            "file": "spi_bridge.v",
+            "start": 983,
+            "end": 1248,
+            "line": 11,
+            "column": 719
+          }
+        }
+      ],
+      "instances": [],
+      "nets": [],
+      "fsms": [],
+      "truthTables": [],
+      "textBlocks": [
+        {
+          "id": "dc45b229-d073-473a-b8c5-1a8e7ed49010",
+          "name": "imported_behavior",
+          "language": "verilog",
+          "content": "localparam [7:0] ID = 8'hA6, VERSION = 8'h10;\n\n    // pins into the clock domain\n    reg [2:0] sclk_s, cs_s;\n    reg [1:0] mosi_s;\n    reg [3:0] btn_a, btn_s, btn_seen;\n    always @(posedge clk) begin\n        sclk_s <= {sclk_s[1:0], spi_sclk};\n        cs_s   <= {cs_s[1:0], spi_cs_n};\n        mosi_s <= {mosi_s[0], spi_mosi};\n        btn_a  <= btn;\n        btn_s  <= btn_a;\n    end\n    wire sclk_rise = sclk_s[2:1] == 2'b01;\n    wire sclk_fall = sclk_s[2:1] == 2'b10;\n    wire selected  = ~cs_s[1];\n    wire cs_fall   = cs_s[2:1] == 2'b10;\n    wire cs_rise   = cs_s[2:1] == 2'b01;\n\n    reg [15:0] shift_in, shift_out;\n    reg [4:0]  bits;\n    reg [7:0]  scratch, frames;\n    reg [23:0] ticks;\n\n    reg [7:0] value;                        // the register addressed by the seven bits just received\n    wire [6:0] address = shift_in[6:0];\n    always @* begin\n        case (address)\n            7'h00:   value = ID;\n            7'h01:   value = VERSION;\n            7'h02:   value = led;\n            7'h03:   value = {4'b0000, btn_s};\n            7'h04:   value = scratch;\n            7'h05:   value = frames;\n            7'h06:   value = ticks[23:16];\n            default: value = 8'h00;\n        endcase\n    end\n\n    assign spi_miso = shift_out[15];\n\n    always @(posedge clk) begin\n        if (!rst_n) begin\n            led <= 8'h00; scratch <= 8'h00; frames <= 8'h00; ticks <= 24'd0;\n            bits <= 5'd0; shift_in <= 16'd0; shift_out <= {ID, 8'h00};\n            irq <= 1'b0; btn_seen <= 4'b0000;\n        end else begin\n            ticks <= ticks + 24'd1;\n            if (btn_s != btn_seen) begin\n                irq <= 1'b1;\n                btn_seen <= btn_s;\n            end\n            if (cs_fall) begin\n                bits <= 5'd0;\n                shift_out <= {ID, 8'h00};\n            end\n            if (selected && sclk_rise && bits != 5'd16) begin\n                shift_in <= {shift_in[14:0], mosi_s[1]};\n                bits <= bits + 5'd1;\n            end\n            if (selected && sclk_fall) begin\n                if (bits == 5'd8) begin                  // write flag and address are in: answer with the register\n                    shift_out <= {value, 8'h00};\n                    if (address == 7'h03)\n                        irq <= 1'b0;\n                end else\n                    shift_out <= {shift_out[14:0], 1'b0};\n            end\n            if (cs_rise && bits == 5'd16) begin\n                frames <= frames + 8'd1;\n                if (shift_in[15])\n                    case (shift_in[14:8])\n                        7'h02: led <= shift_in[7:0];\n                        7'h04: scratch <= shift_in[7:0];\n                        default: ;\n                    endcase\n            end\n        end\n    end",
+          "placement": "architecture",
+          "sourceAnchor": {
+            "file": "spi_bridge.v",
+            "start": 1269,
+            "end": 4007,
+            "line": 32,
+            "column": 3
+          },
+          "sourceOriginalHash": "ecd96ffd"
+        }
+      ],
+      "sourceFiles": [
+        "spi_bridge.v"
+      ],
+      "anchor": {
+        "file": "spi_bridge.v",
+        "start": 983,
+        "end": 4016,
+        "line": 22,
+        "column": 1
+      },
+      "source": {
+        "file": "spi_bridge.v",
+        "language": "verilog",
+        "unitName": "spi_bridge",
+        "unitKind": "module",
+        "ownership": "snapshot",
+        "originalHash": "693abb69",
+        "declaration": {
+          "file": "spi_bridge.v",
+          "start": 983,
+          "end": 1269,
+          "line": 22,
+          "column": 1
+        },
+        "body": {
+          "file": "spi_bridge.v",
+          "start": 1269,
+          "end": 4007,
+          "line": 32,
+          "column": 3
+        },
+        "library": "work",
+        "parser": "openhdl-structural"
+      },
+      "description": "SPI register bridge for a Spartan-6 next to a microcontroller: eight LEDs, four buttons, an interrupt line."
+    }
+  ],
+  "packages": [],
+  "revision": 0,
+  "settings": {
+    "outputDirectory": "generated",
+    "defaultLanguage": "verilog",
+    "autoSave": true,
+    "preserveGeneratedRegions": true
+  },
+  "importInfo": {
+    "importedAt": "2026-12-10T11:56:37.751Z",
+    "importerVersion": "0.5.0",
+    "includeDirs": [],
+    "defines": {},
+    "files": [
+      {
+        "path": "spi_bridge.v",
+        "language": "verilog",
+        "hash": "5f9cb74c",
+        "size": 4017,
+        "content": "// SPI register bridge for a Spartan-6 next to a microcontroller.\n//\n// The microcontroller is the SPI master (mode 0, most significant bit first). One frame is 16 bits while\n// spi_cs_n is low:\n//\n//   MOSI   15      14..8      7..0\n//          write   address    data (ignored on a read)\n//   MISO   15..8              7..0\n//          0xA6               the register at the address, as it was before this frame\n//\n// Registers\n//   0x00  ID       read only   0xA6\n//   0x01  VERSION  read only   0x10\n//   0x02  LED      read/write  the eight LEDs\n//   0x03  BTN      read only   the four buttons; reading it clears irq\n//   0x04  SCRATCH  read/write\n//   0x05  FRAMES   read only   complete frames received, modulo 256\n//   0x06  TICKS    read only   a free-running counter, one step every 2^16 clock periods\n//\n// irq goes high when a button changes and stays high until BTN is read.\n// Everything runs on clk; the SPI pins are sampled, so spi_sclk must be slower than clk / 8.\nmodule spi_bridge (\n    input  wire       clk,\n    input  wire       rst_n,\n    input  wire       spi_sclk,\n    input  wire       spi_mosi,\n    input  wire       spi_cs_n,\n    output wire       spi_miso,\n    input  wire [3:0] btn,\n    output reg  [7:0] led,\n    output reg        irq\n);\n    localparam [7:0] ID = 8'hA6, VERSION = 8'h10;\n\n    // pins into the clock domain\n    reg [2:0] sclk_s, cs_s;\n    reg [1:0] mosi_s;\n    reg [3:0] btn_a, btn_s, btn_seen;\n    always @(posedge clk) begin\n        sclk_s <= {sclk_s[1:0], spi_sclk};\n        cs_s   <= {cs_s[1:0], spi_cs_n};\n        mosi_s <= {mosi_s[0], spi_mosi};\n        btn_a  <= btn;\n        btn_s  <= btn_a;\n    end\n    wire sclk_rise = sclk_s[2:1] == 2'b01;\n    wire sclk_fall = sclk_s[2:1] == 2'b10;\n    wire selected  = ~cs_s[1];\n    wire cs_fall   = cs_s[2:1] == 2'b10;\n    wire cs_rise   = cs_s[2:1] == 2'b01;\n\n    reg [15:0] shift_in, shift_out;\n    reg [4:0]  bits;\n    reg [7:0]  scratch, frames;\n    reg [23:0] ticks;\n\n    reg [7:0] value;                        // the register addressed by the seven bits just received\n    wire [6:0] address = shift_in[6:0];\n    always @* begin\n        case (address)\n            7'h00:   value = ID;\n            7'h01:   value = VERSION;\n            7'h02:   value = led;\n            7'h03:   value = {4'b0000, btn_s};\n            7'h04:   value = scratch;\n            7'h05:   value = frames;\n            7'h06:   value = ticks[23:16];\n            default: value = 8'h00;\n        endcase\n    end\n\n    assign spi_miso = shift_out[15];\n\n    always @(posedge clk) begin\n        if (!rst_n) begin\n            led <= 8'h00; scratch <= 8'h00; frames <= 8'h00; ticks <= 24'd0;\n            bits <= 5'd0; shift_in <= 16'd0; shift_out <= {ID, 8'h00};\n            irq <= 1'b0; btn_seen <= 4'b0000;\n        end else begin\n            ticks <= ticks + 24'd1;\n            if (btn_s != btn_seen) begin\n                irq <= 1'b1;\n                btn_seen <= btn_s;\n            end\n            if (cs_fall) begin\n                bits <= 5'd0;\n                shift_out <= {ID, 8'h00};\n            end\n            if (selected && sclk_rise && bits != 5'd16) begin\n                shift_in <= {shift_in[14:0], mosi_s[1]};\n                bits <= bits + 5'd1;\n            end\n            if (selected && sclk_fall) begin\n                if (bits == 5'd8) begin                  // write flag and address are in: answer with the register\n                    shift_out <= {value, 8'h00};\n                    if (address == 7'h03)\n                        irq <= 1'b0;\n                end else\n                    shift_out <= {shift_out[14:0], 1'b0};\n            end\n            if (cs_rise && bits == 5'd16) begin\n                frames <= frames + 8'd1;\n                if (shift_in[15])\n                    case (shift_in[14:8])\n                        7'h02: led <= shift_in[7:0];\n                        7'h04: scratch <= shift_in[7:0];\n                        default: ;\n                    endcase\n            end\n        end\n    end\nendmodule\n"
+      }
+    ],
+    "topCandidates": [
+      "spi_bridge"
+    ],
+    "selectedTop": "spi_bridge",
+    "embeddedSources": true
+  },
+  "constraints": {
+    "device": {
+      "family": "Spartan-6",
+      "part": "xc6slx9",
+      "package": "TQG144"
+    },
+    "pins": [
+      {
+        "port": "clk",
+        "location": "P56"
+      },
+      {
+        "port": "rst_n",
+        "location": "P38",
+        "pull": "up"
+      },
+      {
+        "port": "spi_sclk",
+        "location": "P70"
+      },
+      {
+        "port": "spi_mosi",
+        "location": "P64"
+      },
+      {
+        "port": "spi_cs_n",
+        "location": "P69",
+        "pull": "up"
+      },
+      {
+        "port": "spi_miso",
+        "location": "P65"
+      },
+      {
+        "port": "btn[0]",
+        "location": "P124"
+      },
+      {
+        "port": "btn[1]",
+        "location": "P123"
+      },
+      {
+        "port": "btn[2]",
+        "location": "P121"
+      },
+      {
+        "port": "btn[3]",
+        "location": "P120"
+      },
+      {
+        "port": "led[0]",
+        "location": "P134"
+      },
+      {
+        "port": "led[1]",
+        "location": "P133"
+      },
+      {
+        "port": "led[2]",
+        "location": "P132"
+      },
+      {
+        "port": "led[3]",
+        "location": "P131"
+      },
+      {
+        "port": "led[4]",
+        "location": "P127"
+      },
+      {
+        "port": "led[5]",
+        "location": "P126"
+      },
+      {
+        "port": "led[6]",
+        "location": "P119"
+      },
+      {
+        "port": "led[7]",
+        "location": "P118"
+      },
+      {
+        "port": "irq",
+        "location": "P117"
+      }
+    ],
+    "clocks": [
+      {
+        "name": "clk",
+        "port": "clk",
+        "periodNs": 83.333
+      }
+    ]
+  },
+  "simulation": {
+    "simulator": "iverilog",
+    "clock": "clk",
+    "periodNs": 83.333,
+    "reset": "rst_n",
+    "resetActive": "low",
+    "resetNs": 400,
+    "runNs": 60000,
+    "stimulus": [],
+    "waveSignals": []
+  },
+  "debug": {
+    "target": "emulator",
+    "emulatorModel": "netlist",
+    "sliceNs": 200000,
+    "spi": {
+      "sclk": "spi_sclk",
+      "mosi": "spi_mosi",
+      "miso": "spi_miso",
+      "cs": "spi_cs_n",
+      "mode": 0,
+      "bits": 16,
+      "halfNs": 500
+    }
+  }
+}

@@ -65,6 +65,8 @@ export default function OpenHdlDesignerApp() {
   useEffect(() => { localStorage.setItem("openhdl-path", projectPath); }, [projectPath]);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("openhdl-theme", theme); }, [theme]);
   useEffect(() => { api<{ ok: boolean }>("/health").then(() => setService("online")).catch(() => setService("offline")); }, []);
+  // ?project=<saved path> opens that project at start (the embeddyn Lab uses it to choose what the frame shows)
+  useEffect(() => { const wanted = new URLSearchParams(location.search).get("project"); if (wanted) void open(wanted); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;

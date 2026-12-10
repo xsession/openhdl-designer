@@ -83,7 +83,7 @@ export function familyFlow(family: string): FamilyFlow {
   };
   if (/ecp5/.test(f)) return {
     synth: ['synth_ecp5', '-top'],
-    pnr: p => { const d = p.constraints?.device; const size = d && ecp5Size(d.part); return d && size && d.package ? { tool: 'nextpnr-ecp5', args: [size, '--package', d.package.toUpperCase(), '--json', 'synth.json', '--lpf', 'pins.lpf', '--lpf-allow-unconstrained', '--textcfg', 'design.config', '--report', 'pnr.json'], constraint: ['pins.lpf', generateLpf(p)], pack: ['ecppack', ['design.config', 'design.bit']] } : undefined; },
+    pnr: p => { const d = p.constraints?.device; const size = d && ecp5Size(d.part); return d && size && d.package ? { tool: 'nextpnr-ecp5', args: [size, '--package', d.package.toUpperCase(), '--json', 'synth.json', '--lpf', 'pins.lpf', '--lpf-allow-unconstrained', '--textcfg', 'design.config', '--report', 'pnr.json', '--write', 'routed.json'], constraint: ['pins.lpf', generateLpf(p)], pack: ['ecppack', ['design.config', 'design.bit']] } : undefined; },
   };
   if (/cyclone ?v|arria|stratix|agilex/.test(f)) return { synth: ['synth_intel_alm', '-family', 'cyclonev', '-top'] };
   if (/cyclone ?(iv|10)|max ?10/.test(f)) return { synth: ['synth_intel', '-family', /max/.test(f) ? 'max10' : /10/.test(f) ? 'cyclone10lp' : 'cycloneiv', '-top'] };
@@ -125,7 +125,7 @@ export async function synthesize(project: ProjectModel, workRoot: string, option
   stages.push(await run('elaborate', 'yosys', ['-q', '-p', `${read}; hierarchy -check -top ${top.name}; proc; opt_clean; write_json rtl.json`], dir, timeout));
   if (!stages[0].ok) return result;
   try { result.netlist = JSON.parse(await fs.readFile(path.join(dir, 'rtl.json'), 'utf8')); } catch { /* the viewer simply has nothing to show */ }
-  stages.push(await run('synthesize', 'yosys', ['-q', '-l', 'synth.log', '-p', `${read}; ${flow.synth.join(' ')} ${top.name} -json synth.json; tee -q -o stat.json stat -json`], dir, timeout));
+  stages.push(await run('synthesize', 'yosys', ['-q', '-l', 'synth.log', '-p', `${read}; ${flow.synth.join(' ')} ${top.name} -json synth.json; write_verilog -noattr netlist.v; tee -q -o stat.json stat -json`], dir, timeout));
   if (!stages[1].ok) return result;
   try {
     const stat = jsonIn(await fs.readFile(path.join(dir, 'stat.json'), 'utf8'));

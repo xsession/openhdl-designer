@@ -7,13 +7,13 @@ import path from 'node:path';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { generateProject, PROBE_ACK, PROBE_ID, PROBE_SNAPSHOT } from '@openhdl/hdl';
-import { clockPorts, getTopModule, pinBits, portWidth, probeEnabled, probeLayout, PROBE_RX, type DebugTarget, type ProjectModel } from '@openhdl/model';
+import { clockPorts, getTopModule, physicalPorts, pinBits, portWidth, probeEnabled, probeLayout, PROBE_RX, synthesisTop, type DebugTarget, type ProjectModel } from '@openhdl/model';
 import { run, synthesize, writeTree, workName, hdlSources, type StageResult } from './flows.js';
-import { suiteEnvironment } from './ossCadSuite.js';
+import { suiteEnvironment, suiteRoot } from './ossCadSuite.js';
 
 export interface DebugPin { name: string; direction: 'input' | 'output' | 'inout'; value: string; clock?: boolean; forceable?: boolean; forced?: boolean }
 export interface DebugState {
-  id: string; target: DebugTarget; model?: 'image' | 'rtl'; alive: boolean;
+  id: string; target: DebugTarget; model?: 'image' | 'netlist' | 'rtl'; alive: boolean;
   timeNs?: number;                // emulator: simulated time
   pins: DebugPin[]; notes: string[]; stages: StageResult[]; bitstream?: string; waves: boolean;
 }
@@ -25,7 +25,7 @@ const ident = (name: string) => (/^[A-Za-z_][A-Za-z0-9_$]*$/.test(name) ? name :
 
 // --- emulator -----------------------------------------------------------------------------------------------------
 
-interface Model { kind: 'image' | 'rtl'; module: string; sources: string[]; pins: Array<{ name: string; direction: DebugPin['direction'] }>; connect(wireOf: (pin: string) => string): string; notes: string[] }
+interface Model { kind: 'image' | 'netlist' | 'rtl'; module: string; sources: string[]; pins: Array<{ name: string; direction: DebugPin['direction'] }>; connect(wireOf: (pin: string) => string): string; notes: string[]; includes?: string[] }
 
 /** The built iCE40 image as Verilog: `iceunpack` and `icebox_vlog`, the pads named by the project's pin list. */
 async function ice40Image(project: ProjectModel, synthDir: string, dir: string, stages: StageResult[]): Promise<Model | string> {
@@ -77,7 +77,20 @@ async function ecp5Image(project: ProjectModel, synthDir: string, dir: string, s
   const home = process.env.FPGA_EMULATOR_HOME;
   const device = project.constraints?.device;
   if (!home) return 'ECP5 images need the fpga_emulator checkout: set FPGA_EMULATOR_HOME to its FPGA-Emulation-Pilot folder';
-  await fs.writeFile(path.join(dir, 'pads.lpf'), (project.constraints?.pins ?? []).filter(p => p.location).map(p => `LOCATE COMP "${p.port}" SITE "${p.location}";`).join('\n') + '\n');
+  // every pad needs its site: the pin planner's, and for pads it leaves open where nextpnr put them
+  const located = new Map((project.constraints?.pins ?? []).filter(p => p.location).map(p => [p.port, p.location!]));
+  try {
+    const routed = JSON.parse(await fs.readFile(path.join(synthDir, 'routed.json'), 'utf8'));
+    const root = suiteRoot();
+    const io = JSON.parse(await fs.readFile(path.join(root ?? '', 'share', 'trellis', 'database', 'ECP5', (device?.part ?? '').toUpperCase(), 'iodb.json'), 'utf8'));
+    const sites = new Map(Object.entries<any>(io.packages?.[(device?.package ?? '').toUpperCase()] ?? {}).map(([pin, at]) => [`X${at.col}/Y${at.row}/PIO${at.pio}`, pin]));
+    for (const module of Object.values<any>(routed.modules ?? {})) for (const [name, cell] of Object.entries<any>(module.cells ?? {})) {
+      const port = name.replace(/\$tr_io$/, ''), pin = sites.get(String(cell.attributes?.NEXTPNR_BEL ?? ''));
+      if (cell.type === 'TRELLIS_IO' && pin && !located.has(port)) located.set(port, pin);
+    }
+  } catch { /* an older build, or no Trellis database: only the planned pins are known */ }
+  if (!located.size) return 'no pad of the design has a known pin';
+  await fs.writeFile(path.join(dir, 'pads.lpf'), [...located].map(([port, pin]) => `LOCATE COMP "${port}" SITE "${pin}";`).join('\n') + '\n');
   const code = 'import sys, pathlib; sys.path.insert(0, sys.argv[1]); from lattice import trellis; '
     + 'out = pathlib.Path(sys.argv[4]); s, _, r = trellis.build(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), out, sys.argv[5]); print(s[0])';
   const decode = await run('decode image', process.env.OPENHDL_PYTHON ?? 'python3', ['-c', code, home, path.join(synthDir, 'design.bit'), path.join(dir, 'pads.lpf'), dir, (device?.package ?? '').toUpperCase()], dir, 300_000);
@@ -90,6 +103,48 @@ async function ecp5Image(project: ProjectModel, synthDir: string, dir: string, s
   const pins = [...verilog.matchAll(/^\s*(input|output|inout)\s+(?:wire\s+|reg\s+)?(?:\\(\S+) |(\w+))\s*[;,)]/gm)].map(m => ({ name: m[2] ?? m[3], direction: m[1] as DebugPin['direction'] }));
   if (!pins.length) return 'the decoded ECP5 module has no ports';
   return { kind: 'image', module: header[1], sources: [path.basename(file)], pins, notes: ['Model: the place-and-routed image, decoded on the Trellis database by fpga_emulator.'], connect: wireOf => pins.map(p => `.${ident(p.name)}(${wireOf(p.name)})`).join(', ') };
+}
+
+/** Yosys's simulation models of a family's cells, by the folder of its data directory. */
+const cellLibrary = (family: string) => {
+  const f = family.toLowerCase();
+  if (/ice40/.test(f)) return ['ice40/cells_sim.v'];
+  if (/ecp5/.test(f)) return ['ecp5/cells_sim.v'];
+  if (/spartan|artix|kintex|virtex|zynq|xc[67]|xilinx/.test(f)) return ['xilinx/cells_sim.v'];
+  if (/gowin|gw\d/.test(f)) return ['gowin/cells_sim.v'];
+  return undefined;
+};
+
+/** The synthesised netlist on the family's cell models: the logic the device is built from, before placement. */
+async function netlistModel(project: ProjectModel, synthDir: string, dir: string, family: string, stages: StageResult[]): Promise<Model | string> {
+  const library = cellLibrary(family);
+  if (!library) return `no cell models are known for ${family || 'this family'}`;
+  const module = synthesisTop(project), ports = physicalPorts(project);    // with the probe on: its wrapper and serial lines
+  let netlist: string;
+  try { netlist = await fs.readFile(path.join(synthDir, 'netlist.v'), 'utf8'); } catch { return 'the build wrote no netlist'; }
+  if (!new RegExp(`^module ${module}\\b`, 'm').test(netlist)) return `the netlist has no module ${module}`;
+  await fs.writeFile(path.join(dir, 'netlist.v'), netlist);
+  const datdir = await run('cells', 'yosys-config', ['--datdir'], dir, 20_000);
+  const sources = ['netlist.v'];
+  for (const file of library) {
+    const from = path.join(datdir.output.trim(), file);
+    try {
+      const text = (await fs.readFile(from, 'utf8')).replace(/^`timescale.*$/gm, '');
+      const local = file.replace('/', '_');
+      await fs.writeFile(path.join(dir, local), text);
+      sources.push(local);
+    } catch { return `the Yosys cell models are missing (${file})`; }
+  }
+  const cells = [...netlist.matchAll(/^\s*([A-Z][A-Z0-9_]*)\s+(?:#\s*\(|\\?\S+\s*\()/gm)].reduce((count, m) => count.set(m[1], (count.get(m[1]) ?? 0) + 1), new Map<string, number>());
+  const summary = [...cells].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, n]) => `${n} ${name}`).join(', ');
+  stages.push({ stage: 'netlist model', command: '', ok: true, exitCode: 0, output: `Cells: ${summary}`, durationMs: 0 });
+  const pins = ports.flatMap(p => { const w = portWidth(p); return w > 1 ? Array.from({ length: w }, (_, i) => ({ name: `${p.name}[${i}]`, direction: p.direction })) : [{ name: p.name, direction: p.direction }]; });
+  return {
+    kind: 'netlist', module, sources, pins,
+    includes: [...new Set(library.map(file => path.join(datdir.output.trim(), path.dirname(file))))],    // the libraries include files next to them
+    notes: [`Model: the synthesised netlist on the ${family} cell models (${summary}). It is the logic the device is built from; placement, routing and pad delays are not modelled.`.replace(family, project.constraints?.device?.family ?? family)],
+    connect: wireOf => ports.map(p => { const w = portWidth(p); return `.${p.name}(${w > 1 ? `{${Array.from({ length: w }, (_, i) => wireOf(`${p.name}[${w - 1 - i}]`)).join(', ')}}` : wireOf(p.name)})`; }).join(', '),
+  };
 }
 
 /** The generated HDL as the model: every signal is visible, timing and placement are not those of the device. */
@@ -124,13 +179,13 @@ module ohdl_debug_tb;
   reg [${ni - 1}:0] in_bits;
   wire [${no - 1}:0] out_bits;
 ${clockPins.map((p, i) => `  reg clock_${i} = 1'b0;\n  always #(${(clocks.get(p.name)! / 2).toFixed(3)}) clock_${i} = ~clock_${i};`).join('\n')}
-${model.kind === 'image' ? model.pins.map(p => `  wire ${ident(p.name)}= ${wireOf(p.name)};`).join('\n') + '\n' : ''}  ${model.module} dut (${model.connect(wireOf)});
+${model.kind !== 'rtl' ? model.pins.map(p => `  wire ${ident(p.name)} = ${wireOf(p.name)};`).join('\n') + '\n' : ''}  ${model.module} dut (${model.connect(wireOf)});
   integer code, a, b;
   reg [63:0] cmd;
   initial begin
     in_bits = ${ni}'b${[...inputs].reverse().map(p => idle(p.name)).join('') || '0'};
     $dumpfile("debug.vcd");
-    $dumpvars(${model.kind === 'image' ? 1 : 0}, ohdl_debug_tb);
+    $dumpvars(${model.kind !== 'rtl' ? 1 : 0}, ohdl_debug_tb);
     $display("@ready");
     $fflush(${STDOUT});
     forever begin
@@ -159,23 +214,31 @@ async function startEmulator(project: ProjectModel, workRoot: string): Promise<S
   const stages: StageResult[] = [], notes: string[] = [];
   const family = (project.constraints?.device?.family ?? '').toLowerCase();
   let model: Model | undefined, bitstream: string | undefined;
-  if ((project.debug?.emulatorModel ?? 'image') === 'image') {
+  const wanted = project.debug?.emulatorModel ?? 'image';
+  if (wanted !== 'rtl') {
     const built = await synthesize(project, workRoot);
     stages.push(...built.stages);
     bitstream = built.bitstream;
-    let why = !built.ok ? 'the build failed' : !built.bitstream ? 'the build made no image for this device' : '';
-    if (!why) {
-      const decoded = /ice40/.test(family) ? await ice40Image(project, built.directory, dir, stages) : /ecp5/.test(family) ? await ecp5Image(project, built.directory, dir, stages) : `no image reader is driven for ${family || 'this family'}`;
-      if (typeof decoded === 'string') why = decoded; else model = decoded;
+    if (wanted === 'image') {
+      let why = !built.ok ? 'the build failed' : !built.bitstream ? 'the build made no image for this device' : '';
+      if (!why) {
+        const decoded = /ice40/.test(family) ? await ice40Image(project, built.directory, dir, stages) : /ecp5/.test(family) ? await ecp5Image(project, built.directory, dir, stages) : `no image reader is driven for ${family || 'this family'}`;
+        if (typeof decoded === 'string') why = decoded; else model = decoded;
+      }
+      if (!model) notes.push(`The image model is not available (${why}); running the synthesised netlist instead.`);
     }
-    if (!model) notes.push(`The image model is not available (${why}); running the generated HDL instead.`);
+    if (!model) {
+      // the probe wrapper is the synthesis top; the netlist model runs the design itself, so it needs a build without it
+      const synthesised = built.stages.find(s => s.stage === 'synthesize')?.ok ? await netlistModel(project, built.directory, dir, family, stages) : 'synthesis failed';
+      if (typeof synthesised === 'string') notes.push(`The netlist model is not available (${synthesised}); running the generated HDL instead.`); else model = synthesised;
+    }
   }
   model ??= await rtlModel(project, dir);
   notes.push(...model.notes);
   const bench = emulatorBench(project, model);
   if (!bench.clockPins.length) notes.push('No clock is known: add a clock constraint in Pins, or drive the clock pin by hand.');
   await fs.writeFile(path.join(dir, 'debug_tb.v'), bench.source);
-  stages.push(await run('compile model', 'iverilog', ['-g2012', '-Wno-timescale', '-s', 'ohdl_debug_tb', '-o', 'debug.vvp', 'debug_tb.v', ...model.sources], dir, 120_000));
+  stages.push(await run('compile model', 'iverilog', ['-g2012', '-Wno-timescale', ...(model.includes ?? []).flatMap(dir => ['-I', dir]), '-s', 'ohdl_debug_tb', '-o', 'debug.vvp', 'debug_tb.v', ...model.sources], dir, 120_000));
   if (!stages.at(-1)!.ok) { const failed: DebugState = { id, target: 'emulator', model: model.kind, alive: false, pins: [], notes, stages, bitstream, waves: false }; return deadSession(failed); }
 
   const child: ChildProcessWithoutNullStreams = spawn('vvp', ['-n', 'debug.vvp'], { cwd: dir, env: suiteEnvironment(process.env), shell: false });
@@ -212,7 +275,7 @@ async function startEmulator(project: ProjectModel, workRoot: string): Promise<S
   const inputIndex = new Map(bench.inputs.map((p, i) => [p.name, i]));
   // the generated HDL has no power-on state: give it the reset of the simulation setup
   const sim = project.simulation;
-  if (model.kind === 'rtl' && sim?.reset && inputIndex.has(sim.reset)) {
+  if (model.kind !== 'image' && sim?.reset && inputIndex.has(sim.reset)) {
     const active = (sim.resetActive ?? 'low') === 'high' ? 1 : 0;
     await command(`set ${inputIndex.get(sim.reset)} ${active}`);
     await command(`run ${Math.max(1, Math.round(sim.resetNs ?? 20))}`);
@@ -383,6 +446,32 @@ export async function startDebug(project: ProjectModel, workRoot: string, target
 const find = (id: string) => { const s = sessions.get(id); if (!s) throw new Error('No such debug session: start one again'); s.touched = Date.now(); return s; };
 export async function stepDebug(id: string, ns: number): Promise<DebugState> { const s = find(id); if (ns > 0) await s.advance(ns); else await s.refresh(); return s.state(); }
 export async function forceDebug(id: string, pin: string, value: string): Promise<DebugState> { const s = find(id); await s.force(pin, value); return s.state(); }
+/** One SPI frame from a master played on the design's pins: returns what came back on MISO. */
+export async function spiDebug(id: string, frame: { sclk: string; mosi: string; miso: string; cs?: string; mode?: number; bits?: number; word: number; halfNs?: number }): Promise<{ received: number; state: DebugState }> {
+  const s = find(id);
+  const bits = Math.max(1, Math.min(32, Math.round(frame.bits ?? 16))), mode = (frame.mode ?? 0) & 3;
+  const half = Math.max(1, Math.min(1_000_000, Math.round(frame.halfNs ?? 500)));
+  const idle = mode & 2 ? '1' : '0', active = mode & 2 ? '0' : '1';
+  const wait = () => (s.target === 'emulator' ? s.advance(half) : s.refresh());
+  const sample = () => { const pin = s.state().pins.find(p => p.name === frame.miso); if (!pin) throw new Error(`${frame.miso} is not a pin of the design`); return pin.value === '1' ? 1 : 0; };
+  let received = 0;
+  await s.force(frame.sclk, idle);
+  if (frame.cs) { await s.force(frame.cs, '0'); await wait(); }
+  for (let bit = bits - 1; bit >= 0; bit--) {
+    const level = (frame.word >>> bit) & 1 ? '1' : '0';
+    if (mode & 1) {
+      await s.force(frame.sclk, active); await s.force(frame.mosi, level); await wait();
+      received = (received << 1 | sample()) >>> 0;                       // sampled at the trailing edge
+      await s.force(frame.sclk, idle); await wait();
+    } else {
+      await s.force(frame.mosi, level); await wait();
+      received = (received << 1 | sample()) >>> 0;                       // sampled at the leading edge
+      await s.force(frame.sclk, active); await wait(); await s.force(frame.sclk, idle);
+    }
+  }
+  if (frame.cs) { await wait(); await s.force(frame.cs, '1'); await wait(); }
+  return { received, state: s.state() };
+}
 export async function waveDebug(id: string) { return (await find(id).wave()) ?? { vcd: '', truncated: false }; }
 export async function stopDebug(id: string): Promise<{ ok: boolean }> { const s = sessions.get(id); if (s) { await s.close(); sessions.delete(id); } return { ok: !!s }; }
 export async function stopAllDebug() { for (const s of sessions.values()) await s.close(); sessions.clear(); }

@@ -1,7 +1,9 @@
-// Device packages and their pins, read from the databases the installed tools carry (icestorm, Project Trellis).
+// Device packages and their pins, read from the databases the installed tools carry (icestorm, Project Trellis),
+// and a built-in table for Spartan-6, which has no open place and route tool to bring one.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { suiteRoot } from './ossCadSuite.js';
+import { SPARTAN6_BONDS } from './spartan6Bonds.js';
 
 export interface DevicePin { name: string; bank?: string; function?: string; kind: 'io' | 'clock' | 'config' }
 export interface DevicePart { part: string; packages: string[] }
@@ -30,7 +32,8 @@ export function listDevices(): Promise<DeviceFamily[]> { return listed ??= scanD
 async function scanDevices(): Promise<DeviceFamily[]> {
   const base = share();
   const families: DeviceFamily[] = [];
-  if (!base) return families;
+  const spartan6: DeviceFamily = { family: 'Spartan-6', source: 'Project Combine database (built in)', parts: Object.entries(SPARTAN6_BONDS).map(([part, packages]) => ({ part, packages: Object.keys(packages).map(p => p.toUpperCase()) })) };
+  if (!base) return [spartan6];
   const ice: DevicePart[] = [];
   for (const [part, { db, suffix }] of Object.entries(ICE40)) {
     try {
@@ -47,10 +50,18 @@ async function scanDevices(): Promise<DeviceFamily[]> {
       if (parts.length) families.push({ family, source: 'Project Trellis database', parts });
     }
   } catch { /* Project Trellis is not installed */ }
+  families.push(spartan6);
   return families;
 }
 
 export async function devicePins(family: string, part: string, pkg: string): Promise<DevicePin[]> {
+  if (/spartan-?6/i.test(family)) {
+    const pins = SPARTAN6_BONDS[part.toLowerCase()]?.[pkg.toLowerCase()];
+    if (!pins) throw new Error(`${part} has no package ${pkg}`);
+    const bank: Record<string, string> = { N: '0', E: '1', S: '2', W: '3' };
+    const order = (name: string) => name.replace(/\d+/g, d => d.padStart(4, '0'));
+    return Object.entries(pins).sort((a, b) => order(a[0]).localeCompare(order(b[0]))).map(([name, site]) => ({ name, bank: bank[site[4]], function: site, kind: 'io' }) as DevicePin);
+  }
   const base = share();
   if (!base) throw new Error('No tool suite with device databases was found');
   if (family.toLowerCase() === 'ice40') {

@@ -8,7 +8,7 @@ import {analyzeProject, generate, generateProject, importHDLProject, parseModule
 import {migrateProject, type ProjectModel} from '@openhdl/model';
 import {detectSuite,suiteEnvironment,OSS_TOOLS} from './ossCadSuite.js';
 import {simulate,synthesize} from './flows.js';
-import {listTargets,startDebug,stepDebug,forceDebug,waveDebug,stopDebug,stopAllDebug} from './debug.js';
+import {listTargets,startDebug,stepDebug,forceDebug,spiDebug,waveDebug,stopDebug,stopAllDebug} from './debug.js';
 import {listDevices,devicePins} from './devices.js';
 import {exportLibrary,importDocuments} from '@openhdl/ipxact';
 
@@ -21,7 +21,7 @@ const safe=(p:string)=>{const r=path.resolve(root,p||'.');if(r!==root&&!r.starts
 const jsonFile=(p:string)=>p.endsWith('.ohdl.json')?p:`${p}.ohdl.json`;
 const importRoots=[root,...(process.env.OPENHDL_IMPORT_ROOTS??'').split(path.delimiter).map(value=>value.trim()).filter(Boolean).map(value=>path.resolve(value))];
 
-app.get('/api/health',async()=>({ok:true,mode:'offline',version:'0.7.0',dataRoot:root,toolchain:(await detectSuite()).provider}));
+app.get('/api/health',async()=>({ok:true,mode:'offline',version:'0.8.0',dataRoot:root,toolchain:(await detectSuite()).provider}));
 app.get('/api/toolchains/oss-cad-suite',async()=>detectSuite());
 app.post('/api/hdl/generate',async(req)=>{const b=req.body as any;return{source:generate(b.module,b.project?migrateProject(b.project):undefined)}});
 app.post('/api/hdl/generate-project',async(req)=>({files:generateProject(migrateProject((req.body as any).project))}));
@@ -43,6 +43,7 @@ app.get('/api/debug/targets',async()=>listTargets());
 app.post('/api/debug/start',async(req)=>{const b=req.body as any;const project=migrateProject(b.project);return startDebug(project,workRoot,b.target==='hardware'?'hardware':'emulator')});
 app.post('/api/debug/step',async(req,reply)=>{const b=req.body as any;try{return await stepDebug(String(b.id),Number(b.ns??0))}catch(e){return reply.code(409).send({error:(e as Error).message})}});
 app.post('/api/debug/force',async(req,reply)=>{const b=req.body as any;try{return await forceDebug(String(b.id),String(b.pin),String(b.value))}catch(e){return reply.code(409).send({error:(e as Error).message})}});
+app.post('/api/debug/spi',async(req,reply)=>{const b=req.body as any;try{return await spiDebug(String(b.id),{sclk:String(b.sclk),mosi:String(b.mosi),miso:String(b.miso),cs:b.cs?String(b.cs):undefined,mode:Number(b.mode??0),bits:Number(b.bits??16),word:Number(b.word??0)>>>0,halfNs:Number(b.halfNs??500)})}catch(e){return reply.code(409).send({error:(e as Error).message})}});
 app.post('/api/debug/wave',async(req,reply)=>{try{return await waveDebug(String((req.body as any).id))}catch(e){return reply.code(409).send({error:(e as Error).message})}});
 app.post('/api/debug/stop',async(req)=>stopDebug(String((req.body as any).id)));
 app.get('/api/devices',async()=>({families:await listDevices()}));

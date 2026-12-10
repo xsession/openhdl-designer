@@ -42,7 +42,7 @@ The server starts tools without a shell, with a time limit, inside the project's
 `apps/server/src/debug.ts` keeps one session at a time. Both targets answer the same calls (`/api/debug/start`,
 `step`, `force`, `wave`, `stop`) with the same state: pins with their values and which of them can be driven.
 
-- Emulator: the model (decoded image or generated HDL) is compiled with a command bench and runs as a `vvp`
+- Emulator: the model (decoded image, synthesised netlist with the family's Yosys cell library, or generated HDL) is compiled with a command bench and runs as a `vvp`
   co-process. Commands on its standard input advance simulated time, set inputs and flush the wave file.
 - Hardware: the build's image is loaded with openFPGALoader; the probe's serial line is set up with `stty` and
   spoken to as a file. The layout of the probe (`probeLayout` in `packages/model`) is shared by the generator
