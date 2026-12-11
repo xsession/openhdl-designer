@@ -137,7 +137,10 @@ InfiniteHQ Cherry is a C++/Lua framework. The TypeScript editor therefore runs b
 
 ## Validation status
 
-The model, protocol and HDL packages compile with TypeScript 5.8 in the supplied environment. Full pnpm workspace and GUI builds require npm registry access; registry DNS was unavailable during archive generation.
+The full pnpm workspace (packages, server, web UI) builds with `pnpm build` and its tests pass with `pnpm test`
+(Vitest; the register bank test also simulates with Icarus Verilog when it is found). The emulator target is
+checked in simulation; the hardware target was written against openFPGALoader and the probe protocol but has not
+yet programmed a board. See [`docs/FEATURE_MATRIX.md`](docs/FEATURE_MATRIX.md) for the limits.
 
 ## OSS CAD Suite quick start
 
