@@ -105,6 +105,27 @@ async function ecp5Image(project: ProjectModel, synthDir: string, dir: string, s
   return { kind: 'image', module: header[1], sources: [path.basename(file)], pins, notes: ['Model: the place-and-routed image, decoded on the Trellis database by fpga_emulator.'], connect: wireOf => pins.map(p => `.${ident(p.name)}(${wireOf(p.name)})`).join(', ') };
 }
 
+/** The built Artix-7 or Spartan-7 image, through the Project X-Ray reader of the fpga_emulator checkout ($FPGA_EMULATOR_HOME). */
+async function series7Image(synthDir: string, dir: string, stages: StageResult[]): Promise<Model | string> {
+  const home = process.env.FPGA_EMULATOR_HOME;
+  if (!home) return 'Artix-7 and Spartan-7 images need the fpga_emulator checkout: set FPGA_EMULATOR_HOME to its FPGA-Emulation-Pilot folder';
+  const name = stages.map(s => s.command.match(/--part_name (\S+)/)?.[1]).find(Boolean) ?? '';
+  const code = 'import sys, json, pathlib; sys.path.insert(0, sys.argv[1]); from xilinx import xray; '
+    + 's, _, r = xray.build(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4]), sys.argv[5]); '
+    + 'print(json.dumps(dict(sources=[str(f) for f in s], notes=r["notes"], unnamed=r["unnamed_bits"])))';
+  const decode = await run('decode image', process.env.OPENHDL_PYTHON ?? 'python3', ['-c', code, home, path.join(synthDir, 'design.bit'), path.join(synthDir, 'pins.xdc'), dir, name], dir, 300_000);
+  stages.push(decode);
+  if (!decode.ok) return `the Project X-Ray reader could not decode the image: ${decode.output.trim().split('\n').at(-1)}`;
+  const report = JSON.parse(decode.output.trim().split('\n').at(-1)!) as { sources: string[]; notes: string[]; unnamed: number };
+  const verilog = await fs.readFile(report.sources[0], 'utf8');
+  const header = verilog.match(/^module (\w+)\s*\(/m);
+  const pins = [...verilog.matchAll(/^(input|output|inout) (?:\\(\S+) |(\w+));$/gm)].map(m => ({ name: m[2] ?? m[3], direction: m[1] as DebugPin['direction'] }));
+  if (!header || !pins.length) return 'the decoded module has no ports';
+  const notes = ['Model: the place-and-routed image, decoded on the Project X-Ray database by fpga_emulator. It is the same file that goes to the device.', ...report.notes];
+  if (report.unnamed) notes.push(`${report.unnamed} set bits of the image have no name in the database.`);
+  return { kind: 'image', module: header[1], sources: report.sources, pins, notes, connect: wireOf => pins.map(p => `.${ident(p.name)}(${wireOf(p.name)})`).join(', ') };
+}
+
 /** Yosys's simulation models of a family's cells, by the folder of its data directory. */
 const cellLibrary = (family: string) => {
   const f = family.toLowerCase();
@@ -222,7 +243,7 @@ async function startEmulator(project: ProjectModel, workRoot: string): Promise<S
     if (wanted === 'image') {
       let why = !built.ok ? 'the build failed' : !built.bitstream ? 'the build made no image for this device' : '';
       if (!why) {
-        const decoded = /ice40/.test(family) ? await ice40Image(project, built.directory, dir, stages) : /ecp5/.test(family) ? await ecp5Image(project, built.directory, dir, stages) : `no image reader is driven for ${family || 'this family'}`;
+        const decoded = /ice40/.test(family) ? await ice40Image(project, built.directory, dir, stages) : /ecp5/.test(family) ? await ecp5Image(project, built.directory, dir, stages) : /artix|spartan-?7/.test(family) ? await series7Image(built.directory, dir, stages) : `no image reader is driven for ${family || 'this family'}`;
         if (typeof decoded === 'string') why = decoded; else model = decoded;
       }
       if (!model) notes.push(`The image model is not available (${why}); running the synthesised netlist instead.`);
@@ -336,7 +357,7 @@ export async function listTargets(): Promise<HardwareTargets> {
   }
   let serialPorts: string[] = [];
   try { serialPorts = (await fs.readdir('/dev')).filter(n => /^(ttyUSB|ttyACM)\d+$/.test(n)).sort().map(n => `/dev/${n}`); } catch { /* not a system with /dev */ }
-  return { loader: scan.exitCode !== -1, cables, serialPorts, scan: scan.output.slice(-3000), emulator: { iverilog: sim.ok, images: ['iCE40', ...(process.env.FPGA_EMULATOR_HOME ? ['ECP5'] : [])] } };
+  return { loader: scan.exitCode !== -1, cables, serialPorts, scan: scan.output.slice(-3000), emulator: { iverilog: sim.ok, images: ['iCE40', ...(process.env.FPGA_EMULATOR_HOME ? ['ECP5', ...(process.env.XRAY_DB && process.env.OPENXC7 ? ['Artix-7', 'Spartan-7'] : [])] : [])] } };
 }
 
 /** The serial line of the probe: configured with stty, then read and written as a file. */

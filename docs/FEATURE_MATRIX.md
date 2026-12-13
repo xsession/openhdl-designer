@@ -27,8 +27,8 @@ Flows (with OSS CAD Suite)
 - Debug probe: generated serial bridge around the top unit to read pins and force inputs on the device
 - Simulation: Icarus Verilog, Verilator
 - Elaboration and synthesis: Yosys for iCE40, ECP5, Gowin, Xilinx, Intel families
-- Place and route and bitstream: nextpnr and icepack/ecppack for iCE40 and ECP5
-- Device and pin lists: icestorm chip database (iCE40), Trellis database (ECP5), Project Combine bond tables (Spartan-6)
+- Place and route and bitstream: nextpnr and icepack/ecppack for iCE40 and ECP5; nextpnr-xilinx and the X-Ray tools for Artix-7 and Spartan-7 (openXC7 package)
+- Device and pin lists: icestorm chip database (iCE40), Trellis database (ECP5), Project Combine bond tables (Spartan-6), Project X-Ray package tables (Artix-7, Spartan-7)
 
 Other
 - Browser/Docker application and persistent `./data` storage
@@ -45,7 +45,7 @@ Other
 - VHDL is generated, but the simulation and synthesis flows run the SystemVerilog output only
 - IP-XACT documents are not validated against the schema; vendor extensions, views, generators chains and configurable elements are not kept
 - The register bank ignores byte strobes: a write stores the whole register
-- Devices other than iCE40, ECP5 and Spartan-6 get a generic package drawing without pin functions; give the pin names by hand or import a pin file
+- Devices other than iCE40, ECP5, Spartan-6, Artix-7 and Spartan-7 get a generic package drawing without pin functions; give the pin names by hand or import a pin file
 - No place and route for Intel or Xilinx parts: synthesis stops at the netlist and the constraints are exported for the vendor tool
 - The memory designer follows a master through one bridge
 - The wave window reads VCD only (no FST), and has no signal forcing

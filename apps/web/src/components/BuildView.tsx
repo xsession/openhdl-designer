@@ -68,7 +68,7 @@ export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
             </li>
           ); })}
         </ol>
-        <p className="muted hint">Yosys elaborates and synthesises for the device family; nextpnr places and routes iCE40 and ECP5 parts; other families stop after synthesis and use the exported constraints in the vendor tool.</p>
+        <p className="muted hint">Yosys elaborates and synthesises for the device family; nextpnr places and routes iCE40 and ECP5 parts, and Artix-7 and Spartan-7 parts when the server has the openXC7 package; other families stop after synthesis and use the exported constraints in the vendor tool.</p>
       </aside>
       <div className="build-main">
         <Tabs items={["Flow summary", "Resource usage", "Netlist viewer", "Messages", "Toolchain"] as const} value={view} onChange={setView} />

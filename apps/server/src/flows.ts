@@ -1,8 +1,9 @@
 // Simulation and synthesis flows: generate the project into a work directory, run the tools, collect the results.
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { generateProject, generateTestbench, simulationDefaults, testbenchName, generatePcf, generateLpf } from '@openhdl/hdl';
+import { generateProject, generateTestbench, simulationDefaults, testbenchName, generatePcf, generateLpf, generateXdc } from '@openhdl/hdl';
 import { getTopModule, type ProjectModel, synthesisTop } from '@openhdl/model';
 import { suiteEnvironment } from './ossCadSuite.js';
 
@@ -72,23 +73,46 @@ export async function simulate(project: ProjectModel, workRoot: string, timeoutM
   } catch { return result(false); }
 }
 
-interface FamilyFlow { synth: string[]; pnr?: (project: ProjectModel) => { tool: string; args: string[]; constraint?: [string, string]; pack?: [string, string[]] } | undefined }
+interface FamilyFlow { synth: string[]; pnr?: (project: ProjectModel) => { tool: string; args: string[]; constraint?: [string, string]; pack?: Array<{ tool: string; args: string[]; makes: string }>; seconds?: number } | string | undefined }
 const ecp5Size = (part: string) => { const m = part.toLowerCase().match(/lfe5(um5g|um|u)-(\d+)f/); return m ? `--${m[1] === 'u' ? '' : m[1] + '-'}${m[2]}k` : undefined; };
+
+/** Artix-7 and Spartan-7: nextpnr-xilinx and the Project X-Ray tools of the openXC7 package. A string says what is missing. */
+export function series7(project: ProjectModel): ReturnType<NonNullable<FamilyFlow['pnr']>> {
+  const device = project.constraints?.device, home = process.env.OPENXC7;
+  if (!device?.part || !device.package) return undefined;
+  if (!home) return 'Artix-7 and Spartan-7 images need the openXC7 package: set OPENXC7 to its folder.';
+  const [, die, grade] = device.part.toLowerCase().match(/^(xc7[as]\d+t?)(-\d\w*)?$/) ?? [];
+  if (!die) return `${device.part} is not an Artix-7 or Spartan-7 part name such as xc7a100t.`;
+  const name = `${die}${device.package.toLowerCase()}${(grade ?? '-2').toUpperCase()}`, family = die.startsWith('xc7a') ? 'artix7' : 'spartan7';
+  const root = (process.env.XRAY_DB ?? '').split(path.delimiter).filter(Boolean).map(r => path.join(r, family)).find(r => existsSync(path.join(r, name, 'part.yaml')));
+  if (!root) return `${name} was not found: set XRAY_DB to a Project X-Ray database that has it.`;
+  const open = (project.constraints?.pins ?? []).filter(p => !p.location).map(p => p.port);
+  if (open.length) return `Every pin needs a pad for this family; without one: ${open.slice(0, 6).join(', ')}.`;
+  const settled = { ...project, constraints: { ...project.constraints!, pins: project.constraints!.pins.map(p => ({ ...p, ioStandard: p.ioStandard || 'LVCMOS33' })) } };
+  const bin = (tool: string) => path.join(home, 'bin', tool);
+  return {
+    tool: bin('nextpnr-xilinx'), seconds: 1200, constraint: ['pins.xdc', generateXdc(settled)],
+    args: ['--device', name, '--json', 'synth.json', '-o', 'xdc=pins.xdc', '-o', 'fasm=design.fasm', '--report', 'pnr.json', '--write', 'routed.json', '--timing-allow-fail'],
+    pack: [{ tool: bin('fasm2frames'), args: ['--db-root', root, '--part', name, 'design.fasm', 'design.frames'], makes: 'design.frames' },
+      { tool: bin('xc7frames2bit'), args: ['--part_file', path.join(root, name, 'part.yaml'), '--part_name', name, '--frm_file', 'design.frames', '--output_file', 'design.bit'], makes: 'design.bit' }],
+  };
+}
 
 export function familyFlow(family: string): FamilyFlow {
   const f = family.toLowerCase();
   if (/ice40/.test(f)) return {
     synth: ['synth_ice40', '-top'],
-    pnr: p => { const d = p.constraints?.device; return d?.part && d.package ? { tool: 'nextpnr-ice40', args: [`--${d.part.toLowerCase()}`, '--package', d.package.toLowerCase(), '--json', 'synth.json', '--pcf', 'pins.pcf', '--pcf-allow-unconstrained', '--asc', 'design.asc', '--report', 'pnr.json', '--write', 'routed.json'], constraint: ['pins.pcf', generatePcf(p)], pack: ['icepack', ['design.asc', 'design.bin']] } : undefined; },
+    pnr: p => { const d = p.constraints?.device; return d?.part && d.package ? { tool: 'nextpnr-ice40', args: [`--${d.part.toLowerCase()}`, '--package', d.package.toLowerCase(), '--json', 'synth.json', '--pcf', 'pins.pcf', '--pcf-allow-unconstrained', '--asc', 'design.asc', '--report', 'pnr.json', '--write', 'routed.json'], constraint: ['pins.pcf', generatePcf(p)], pack: [{ tool: 'icepack', args: ['design.asc', 'design.bin'], makes: 'design.bin' }] } : undefined; },
   };
   if (/ecp5/.test(f)) return {
     synth: ['synth_ecp5', '-top'],
-    pnr: p => { const d = p.constraints?.device; const size = d && ecp5Size(d.part); return d && size && d.package ? { tool: 'nextpnr-ecp5', args: [size, '--package', d.package.toUpperCase(), '--json', 'synth.json', '--lpf', 'pins.lpf', '--lpf-allow-unconstrained', '--textcfg', 'design.config', '--report', 'pnr.json', '--write', 'routed.json'], constraint: ['pins.lpf', generateLpf(p)], pack: ['ecppack', ['design.config', 'design.bit']] } : undefined; },
+    pnr: p => { const d = p.constraints?.device; const size = d && ecp5Size(d.part); return d && size && d.package ? { tool: 'nextpnr-ecp5', args: [size, '--package', d.package.toUpperCase(), '--json', 'synth.json', '--lpf', 'pins.lpf', '--lpf-allow-unconstrained', '--textcfg', 'design.config', '--report', 'pnr.json', '--write', 'routed.json'], constraint: ['pins.lpf', generateLpf(p)], pack: [{ tool: 'ecppack', args: ['design.config', 'design.bit'], makes: 'design.bit' }] } : undefined; },
   };
   if (/cyclone ?v|arria|stratix|agilex/.test(f)) return { synth: ['synth_intel_alm', '-family', 'cyclonev', '-top'] };
   if (/cyclone ?(iv|10)|max ?10/.test(f)) return { synth: ['synth_intel', '-family', /max/.test(f) ? 'max10' : /10/.test(f) ? 'cyclone10lp' : 'cycloneiv', '-top'] };
   if (/spartan-?6|xc6/.test(f)) return { synth: ['synth_xilinx', '-family', 'xc6s', '-top'] };
-  if (/artix|kintex|virtex|zynq|spartan-?7|xc7|xilinx/.test(f)) return { synth: ['synth_xilinx', '-family', 'xc7', '-top'] };
+  if (/artix|spartan-?7|xc7[as]/.test(f)) return { synth: ['synth_xilinx', '-family', 'xc7', '-flatten', '-top'], pnr: series7 };
+  if (/kintex|virtex|zynq|xc7|xilinx/.test(f)) return { synth: ['synth_xilinx', '-family', 'xc7', '-top'] };
   if (/gowin|gw\d/.test(f)) return { synth: ['synth_gowin', '-top'] };
   if (/machxo2/.test(f)) return { synth: ['synth_lattice', '-family', 'xo2', '-top'] };
   return { synth: ['synth', '-top'] };
@@ -134,21 +158,21 @@ export async function synthesize(project: ProjectModel, workRoot: string, option
     result.cellCount = Number(counted?.num_cells ?? 0); result.wires = Number(counted?.num_wires ?? 0);
   } catch { /* no statistics */ }
   const pnr = options.placeAndRoute === false ? undefined : flow.pnr?.(project);
-  if (!pnr) { stages.push({ stage: 'place and route', command: '', ok: true, exitCode: null, output: '', durationMs: 0, skipped: flow.pnr ? 'Choose a device part and package to place and route.' : `No open place and route tool is driven for ${family}; use the exported constraints in the vendor tool.` }); result.ok = true; return result; }
+  if (!pnr || typeof pnr === 'string') { stages.push({ stage: 'place and route', command: '', ok: true, exitCode: null, output: '', durationMs: 0, skipped: typeof pnr === 'string' ? pnr : flow.pnr ? 'Choose a device part and package to place and route.' : `No open place and route tool is driven for ${family}; use the exported constraints in the vendor tool.` }); result.ok = true; return result; }
   if (pnr.constraint) await fs.writeFile(path.join(dir, pnr.constraint[0]), pnr.constraint[1]);
   const clocks = project.constraints?.clocks ?? [];
   const frequency = clocks.length ? ['--freq', (1000 / Math.min(...clocks.map(c => c.periodNs))).toFixed(3)] : [];
-  stages.push(await run('place and route', pnr.tool, [...pnr.args, ...frequency], dir, timeout));
+  stages.push(await run('place and route', pnr.tool, [...pnr.args, ...frequency], dir, Math.max(timeout, (pnr.seconds ?? 0) * 1000)));
   try {
     const report = JSON.parse(await fs.readFile(path.join(dir, 'pnr.json'), 'utf8'));
     result.utilization = Object.fromEntries(Object.entries<any>(report.utilization ?? {}).filter(([, v]) => v.used > 0).map(([k, v]) => [k, { used: v.used, available: v.available }]));
     result.fmax = Object.fromEntries(Object.entries<any>(report.fmax ?? {}).map(([k, v]) => [k.replace(/\$.*$/, ''), { achieved: v.achieved, constraint: v.constraint }]));
   } catch { /* no report */ }
   if (!stages[2].ok) return result;
-  if (pnr.pack) {
-    stages.push(await run('assemble', pnr.pack[0], pnr.pack[1], dir, timeout));
-    if (!stages[3].ok) return result;
-    result.bitstream = path.join(dir, pnr.pack[1][1]);
+  for (const { tool, args, makes } of pnr.pack ?? []) {
+    stages.push(await run('assemble', tool, args, dir, timeout));
+    if (!stages.at(-1)!.ok) return result;
+    result.bitstream = path.join(dir, makes);
   }
   result.ok = true;
   return result;
