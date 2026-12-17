@@ -1,6 +1,6 @@
 // The workbench: menu and tool bars, the workspace rail, the navigator, the editors and the message dock.
 import { useEffect, useMemo, useState } from "react";
-import { demoSoc, emptyProject, findModule, getTopModule, migrateProject, type Diagnostic, type ModuleModel, type ProjectModel } from "@openhdl/model";
+import { demoSoc, emptyProject, findModule, generatedFilesFolder, getTopModule, migrateProject, type Diagnostic, type ModuleModel, type ProjectModel } from "@openhdl/model";
 import { analyzeProject, importHDLProject } from "@openhdl/hdl";
 import { api } from "../lib/api";
 import { newFsm, newTable } from "../lib/editorFactories";
@@ -95,7 +95,7 @@ export default function OpenHdlDesignerApp() {
     catch (error) { say(`Open failed: ${String(error)}`); }
   }
   async function exportFiles() {
-    try { const result = await api<{ directory: string; files: string[] }>("/export", { method: "POST", body: JSON.stringify({ project }) }); say(`Wrote ${result.files.length} files to ${result.directory}`); }
+    try { const result = await api<{ directory: string; files: string[] }>("/export", { method: "POST", body: JSON.stringify({ project, directory: generatedFilesFolder(project) }) }); say(`Wrote ${result.files.length} files to ${result.directory}`); }
     catch (error) { say(`Export failed: ${String(error)}`); }
   }
   async function importHdl() {
@@ -281,7 +281,7 @@ function ProjectPage({ project, setProject, diagnostics, path, onOpen }: { proje
           <legend>Settings</legend>
           <label>Top-level entity<select className="cell" value={project.top} onChange={(e) => setProject((p) => ({ ...p, top: e.target.value }))}>{project.modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
           <label>Default language<select className="cell" value={project.settings?.defaultLanguage ?? "systemverilog"} onChange={(e) => setProject((p) => ({ ...p, settings: { ...p.settings, defaultLanguage: e.target.value as "systemverilog" } }))}><option>systemverilog</option><option>verilog</option><option>vhdl</option></select></label>
-          <label>Output directory<input className="cell mono" value={project.settings?.outputDirectory ?? "generated"} onChange={(e) => setProject((p) => ({ ...p, settings: { ...p.settings, outputDirectory: e.target.value } }))} /></label>
+          <label title="A folder inside the project, in the designer's data folder: Write generated files puts the HDL there">Output directory<input className="cell mono" placeholder="generated" value={project.settings?.outputDirectory ?? "generated"} onChange={(e) => setProject((p) => ({ ...p, settings: { ...p.settings, outputDirectory: e.target.value } }))} /></label>
         </fieldset>
         <fieldset>
           <legend>Flow</legend>

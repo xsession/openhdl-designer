@@ -100,3 +100,10 @@ export function validateProject(project:ProjectModel):Diagnostic[] {
   if(!getTopModule(project)) d.push({severity:'error',code:'TOP_NOT_FOUND',message:`Top module ${project.top} was not found`});
   return d;
 }
+
+/** Where "Write generated files" puts the project's files, inside the service's data folder: the project's folder, then
+ *  the Output directory setting (a sub-folder; `generated` when empty). Leading slashes and `..` steps are dropped. */
+export function generatedFilesFolder(project: Pick<ProjectModel, 'name' | 'settings'>): string {
+  const parts = (project.settings?.outputDirectory ?? '').split(/[\\/]+/).filter((part) => part && part !== '.' && part !== '..');
+  return [project.name || 'untitled', ...(parts.length ? parts : ['generated'])].join('/');
+}
