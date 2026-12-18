@@ -51,6 +51,11 @@ OPENHDL_HOST=127.0.0.1 OPENHDL_PORT=4310 pnpm start
 `OPENHDL_DATA` is the project folder (default `./data`), `OPENHDL_WEB` the built UI, `OSS_CAD_SUITE_ROOT` the
 tool suite. `?workspace=Design` and `?theme=dark` in the address choose the first view.
 
+**Write generated files** (File menu, or the HDL workspace) writes the HDL, register banks, headers and constraints into the project's
+own folder under `OPENHDL_DATA`: `<project name>/<Output directory>`, where *Output directory* is under Settings in the
+Project workspace (`generated` when empty). The setting is a folder inside the project: leading slashes and `..` steps
+are dropped, so it cannot point elsewhere. The message after writing names the folder and the number of files.
+
 ## Debug targets
 
 | | Emulator | Hardware |
