@@ -14,7 +14,7 @@ The workbench has ten workspaces on one project file:
 - **Pins**: package view and assignment table (location, I/O standard, pull, drive, slew), clocks; reads and writes QSF, SDC, XDC, PCF, LPF, UCF and CST
 - **HDL**: the generated SystemVerilog, Verilog or VHDL, register banks, C headers, register pages, constraints and IP-XACT
 - **Simulation**: generated testbench, Icarus Verilog or Verilator run, structure and objects panes, wave window with cursor, marker, radix and edge stepping, transcript
-- **Build**: analysis, synthesis (Yosys), place and route (nextpnr for iCE40 and ECP5), bitstream; flow summary, resource usage, Fmax, netlist viewer, messages
+- **Build**: analysis, synthesis (Yosys), place and route (nextpnr for iCE40 and ECP5, nextpnr-xilinx for Artix-7 and Spartan-7), bitstream; flow summary, resource usage, Fmax, netlist viewer, messages
 - **Debug**: one design on two targets. A switch in the toolbar chooses the **emulator** or the **physical FPGA**; Launch (F5) builds, then starts the emulator or loads the device with openFPGALoader. Both show the pins live and let inputs be driven; switching while a session runs moves the design to the other target
 
 Also:

@@ -21,7 +21,7 @@ Workbench
 - Undo/redo, light and dark theme, messages dock, local autosave, server-side projects
 
 Flows (with OSS CAD Suite)
-- Debug sessions: emulator (decoded iCE40 image, ECP5 image through fpga_emulator, or the generated HDL, as a stepped co-process with live pins and waves) and hardware (openFPGALoader, cable and serial port detection)
+- Debug sessions: emulator (decoded iCE40 image, ECP5, Artix-7 or Spartan-7 image through fpga_emulator, or the generated HDL, as a stepped co-process with live pins and waves) and hardware (openFPGALoader, cable and serial port detection)
 - Debug models: decoded image, synthesised netlist on the family's cell models (Spartan-6, 7-series, Gowin), generated HDL; the first that the device allows
 - Debug SPI master: frames sent on four pins of the running design, answers logged
 - Debug probe: generated serial bridge around the top unit to read pins and force inputs on the device
@@ -46,7 +46,7 @@ Other
 - IP-XACT documents are not validated against the schema; vendor extensions, views, generators chains and configurable elements are not kept
 - The register bank ignores byte strobes: a write stores the whole register
 - Devices other than iCE40, ECP5, Spartan-6, Artix-7 and Spartan-7 get a generic package drawing without pin functions; give the pin names by hand or import a pin file
-- No place and route for Intel or Xilinx parts: synthesis stops at the netlist and the constraints are exported for the vendor tool
+- No place and route for Intel parts or for Xilinx parts other than Artix-7 and Spartan-7 (Spartan-6 among them): synthesis stops at the netlist and the constraints are exported for the vendor tool
 - The memory designer follows a master through one bridge
 - The wave window reads VCD only (no FST), and has no signal forcing
 - The netlist viewer draws the elaborated design before technology mapping
