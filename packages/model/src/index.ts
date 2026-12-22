@@ -16,9 +16,13 @@ export interface Port { id: string; name: string; direction: Direction; type: st
 export interface Instance { column?: string; id: string; name: string; module: string; position: Point; ports: Port[]; parameters?: Record<string,string>; connections?: Record<string,string>; library?: string; anchor?: SourceAnchor }
 export interface NetEndpoint { instanceId?: string; portId: string }
 export interface Net { id: string; name: string; type?: string; width?: string; from: NetEndpoint; to: NetEndpoint[]; waypoints?: Point[]; description?: string; anchor?: SourceAnchor }
-export interface State { id: string; name: string; position: Point; entry?: string; during?: string; exit?: string; initial?: boolean; final?: boolean }
-export interface Transition { id: string; from: string; to: string; condition?: string; action?: string; priority?: number }
-export interface StateMachine { id: string; name: string; clock: string; reset?: string; resetActive?: 'high'|'low'; resetAsync?: boolean; stateType?: 'binary'|'onehot'|'gray'; states: State[]; transitions: Transition[] }
+/** `position` is in pixels at scale 1; `size` and the numbers of a `Route` are in the drawing's grid of 10 pixels. */
+export interface State { id: string; name: string; position: Point; size?: [number, number]; entry?: string; during?: string; exit?: string; initial?: boolean; final?: boolean }
+export type RouteEnd = { side: 'left'|'right'|'top'|'bottom'|'all'; offset: number };
+/** How a transition is drawn: its corners, where it leaves and enters, and its label: [corner before it, x, y from there]. */
+export interface Route { points: [number, number][]; from: RouteEnd; to: RouteEnd; label: [number, number, number] }
+export interface Transition { id: string; from: string; to: string; condition?: string; action?: string; priority?: number; route?: Route }
+export interface StateMachine { id: string; name: string; clock: string; reset?: string; resetActive?: 'high'|'low'; resetAsync?: boolean; stateType?: 'binary'|'onehot'|'gray'; states: State[]; transitions: Transition[]; start?: { position: Point; route?: Route } }
 export type TruthValue = '0'|'1'|'x'|'-'|string;
 export interface TruthTableRow { id: string; values: Record<string,TruthValue>; comment?: string }
 export interface TruthTable { id: string; name: string; inputs: string[]; outputs: string[]; rows: TruthTableRow[]; defaultOutputs?: Record<string,string> }

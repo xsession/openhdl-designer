@@ -1,4 +1,5 @@
 // The netlist viewer: the elaborated design from Yosys as a schematic, laid out by data flow.
+import { AutoFit } from "../lib/autofit";
 import { Background, Controls, Handle, MiniMap, Position, ReactFlow, type Edge, type Node, type NodeProps, type NodeTypes } from "@xyflow/react";
 import { useMemo, useState } from "react";
 import { Empty } from "./ui";
@@ -107,7 +108,7 @@ export function NetlistView({ netlist, top }: { netlist?: YNetlist; top?: string
       {cells > 600 ? <Empty>This module has {cells} cells, too many to draw. Choose a smaller module.</Empty> : (
         <ReactFlow key={current} nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes} fitView minZoom={0.05} nodesConnectable={false} deleteKeyCode={null}
           onNodeDoubleClick={(_, node) => { const type = modules[current].cells?.[node.id.slice(2)]?.type; if (type && modules[type]) setChosen(type); }}>
-          <Background gap={20} size={1} /><Controls showInteractive={false} /><MiniMap pannable zoomable />
+          <Background gap={20} size={1} /><Controls showInteractive={false} /><AutoFit subject={current} /><MiniMap pannable zoomable />
         </ReactFlow>
       )}
     </div>

@@ -19,6 +19,8 @@ Model and generation
 
 Workbench
 - Library, component editor, design diagram, memory designer, pin planner with package view, HDL view, simulation with wave window, build flow with summary and netlist viewer
+- State machines in CHSM's notation: drawing and linear outline, automatic arrangement and routing, checks (names, unreachable states, dead transitions); SystemVerilog with entry, do, exit and transition actions (one level of states; not in VHDL)
+- Resizable and closable panes with remembered sizes, layout for narrow and low windows, navigator filter and folding
 - Undo/redo, light and dark theme, messages dock, local autosave, server-side projects
 
 Flows (with OSS CAD Suite)

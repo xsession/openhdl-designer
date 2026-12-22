@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeIndex, formatTime, formatValue, nextEdge, radixes, valueAt, type Radix, type WaveData, type WaveSignal } from "@openhdl/wave";
 import { ToolButton } from "./ui";
+import { usePane } from "../lib/panes";
 
 export interface WaveRow { path: string; radix?: Radix }
 type Props = { data: WaveData; rows: WaveRow[]; setRows: (rows: WaveRow[]) => void };
@@ -141,6 +142,7 @@ export function WaveView({ data, rows, setRows }: Props) {
     if (to < 0 || to >= rows.length) return;
     const next = [...rows]; [next[selected], next[to]] = [next[to], next[selected]]; setRows(next); setSelected(to);
   };
+  const names = usePane("wave-names", { edge: "left", title: "the signal names", size: 300, min: 150, keep: 220, closable: false });
   const delta = marker !== undefined ? Math.abs(cursor - marker) : undefined;
 
   return (
@@ -160,7 +162,7 @@ export function WaveView({ data, rows, setRows }: Props) {
         {marker !== undefined && <span className="readout"><b className="c-marker">Marker</b> {formatTime(marker, data)}</span>}
         {delta !== undefined && <span className="readout"><b>Δ</b> {formatTime(delta, data)}{delta > 0 ? `  (${Number((1 / (delta * data.unitSeconds) / 1e6).toPrecision(4))} MHz)` : ""}</span>}
       </div>
-      <div className="wave-body">
+      <div className="wave-body" style={{ gridTemplateColumns: `${names.px}px auto minmax(0,1fr)` }}>
         <div className="wave-names">
           <div className="wave-head"><span>Signal</span><span>Value</span></div>
           {rows.map((row, r) => {
@@ -174,6 +176,7 @@ export function WaveView({ data, rows, setRows }: Props) {
             );
           })}
         </div>
+        {names.bar}
         <div className="wave-canvas" ref={holder}>
           <canvas ref={canvas} style={{ width: "100%" }} onClick={click} />
         </div>

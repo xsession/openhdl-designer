@@ -5,6 +5,7 @@ import { guessSpiPins, physicalPorts, probeEnabled, probeLayout, PROBE_RX, PROBE
 import { parseVcd, type WaveData } from "@openhdl/wave";
 import { api } from "../lib/api";
 import { Cell, Empty, Icon, Pick, Tabs, ToolButton } from "./ui";
+import { usePane } from "../lib/panes";
 import { WaveView, type WaveRow } from "./WaveView";
 
 interface Stage { stage: string; command: string; ok: boolean; exitCode: number | null; output: string; durationMs: number; skipped?: string }
@@ -156,6 +157,7 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
   };
   useEffect(() => { if (lower === "Waves" && session?.alive && session.waves && !running) void loadWaves(); }, [lower, running, session?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const side = usePane("debug-target", { edge: "left", title: "target and probe", size: 300, min: 220, keep: 280 });
   const alive = !!session?.alive;
   const cables = [...new Set([...(targets?.cables.map((c) => c.name) ?? []), ...(hardware.cable ? [hardware.cable] : [])])];
   const inputs = groups((session?.pins ?? []).filter((p) => p.direction === "input"));
@@ -176,8 +178,8 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
         {running && rate !== undefined && session?.target === "emulator" && <span className="dock-meta">{rate >= 1 ? `${rate.toFixed(1)}x` : `1/${Math.round(1 / rate)}`} real time</span>}
         <span className={`status-chip ${alive ? "ok" : session ? "bad" : ""}`}>{busy ? "starting" : alive ? `${session!.target === "hardware" ? "device" : session!.model === "image" ? "emulator · image" : session!.model === "netlist" ? "emulator · netlist" : "emulator · HDL"}${running ? " · running" : " · paused"}` : session ? "stopped" : "no session"}</span>
       </div>
-      <div className="debug-main">
-        <aside className="debug-side">
+      <div className="debug-main" style={{ gridTemplateColumns: `${side.px}px auto minmax(0,1fr)` }}>
+        {side.open && <aside className="debug-side">
           <div className="dock-title"><strong>Target</strong><span className="dock-meta">{target === "emulator" ? "Emulator" : "Hardware"}</span></div>
           <div className="debug-form">
             {target === "emulator" ? (
@@ -219,12 +221,13 @@ export function DebugView({ project, setProject, onStatus, onLog, launchRequest,
             )}
             <p className="hint">The probe is a small serial bridge wrapped around the top unit. Through it the pins of the real device are read and inputs are forced, as on the emulator.</p>
           </div>
-        </aside>
+        </aside>}
+        {side.bar}
         <div className="debug-body">
           <Tabs small items={["Pins", "SPI", "Waves", "Launch log"] as const} value={lower} onChange={setLower} />
           {lower === "Pins" && (
             <div className="debug-pins">
-              {!session ? <Empty>{busy || <>Choose the target with the switch and press <b>Launch</b>. The design is built, then started on the emulator or loaded into the device. Switching the target while a session runs moves the design to the other one.</>}</Empty> : (
+              {!session ? <Empty>{busy || <span>Choose the target with the switch and press <b>Launch</b>. The design is built, then started on the emulator or loaded into the device. Switching the target while a session runs moves the design to the other one.</span>}</Empty> : (
                 <>
                   {session.notes.map((n, i) => <p key={i} className="debug-note">{n}</p>)}
                   {unknownPads && alive && <p className="debug-note warn">Pin values are unknown without the probe.</p>}

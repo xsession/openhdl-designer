@@ -7,6 +7,7 @@ const paths: Record<string, string> = {
   save: "M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7", open: "M3 6h6l2 2h10v3H3zM3 11h18l-2 9H5z", new: "M6 3h8l4 4v14H6zM14 3v4h4", undo: "M9 7L4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2", redo: "M15 7l5 5-5 5M20 12H10a5 5 0 0 0 0 10h2",
   play: "M7 4l12 8-12 8z", check: "M4 12l5 5L20 6", export: "M12 3v12M7 10l5 5 5-5M4 19h16", import: "M12 15V3M7 8l5-5 5 5M4 19h16", plus: "M12 5v14M5 12h14", trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13",
   zoomIn: "M10 4a6 6 0 1 0 0.01 0M15 15l5 5M7 10h6M10 7v6", zoomOut: "M10 4a6 6 0 1 0 0.01 0M15 15l5 5M7 10h6", fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", theme: "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z",
+  paneLeft: "M3 4h18v16H3zM9 4v16M5.5 8h1M5.5 11h1", paneRight: "M3 4h18v16H3zM15 4v16M17.5 8h1M17.5 11h1", paneBottom: "M3 4h18v16H3zM3 14h18M6 17h4", focus: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M9 9h6v6H9z", close: "M6 6l12 12M18 6L6 18", map: "M3 4h18v16H3zM13 13h6v5h-6z", fold: "M7 4l5 5 5-5M7 20l5-5 5 5",
   chip: "M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3", left: "M15 5l-7 7 7 7", right: "M9 5l7 7-7 7", bus: "M3 9h14l4 3-4 3H3z", warning: "M12 3l10 18H2zM12 10v5M12 18v.5",
 };
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
@@ -19,7 +20,7 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
 
 export function ToolButton({ icon, label, onClick, disabled, primary, active, text }: { icon?: string; label: string; onClick?: () => void; disabled?: boolean; primary?: boolean; active?: boolean; text?: boolean }) {
   return (
-    <button className={`tool-button${primary ? " primary" : ""}${active ? " active" : ""}`} title={label} aria-label={label} onClick={onClick} disabled={disabled}>
+    <button aria-pressed={active} className={`tool-button${text ? " text" : ""}${primary ? " primary" : ""}${active ? " active" : ""}`} title={label} aria-label={label} onClick={onClick} disabled={disabled}>
       {icon && <Icon name={icon} />}
       {(text || !icon) && <span>{label}</span>}
     </button>

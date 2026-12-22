@@ -6,6 +6,7 @@ import { formatValue, parseVcd, valueAt, type WaveData, type WaveScope } from "@
 import { api } from "../lib/api";
 import { highlight } from "../lib/files";
 import { Cell, Empty, Icon, Pick, RowDelete, Tabs, ToolButton } from "./ui";
+import { usePane } from "../lib/panes";
 import { WaveView, type WaveRow } from "./WaveView";
 
 interface Stage { stage: string; command: string; ok: boolean; exitCode: number | null; output: string; durationMs: number }
@@ -57,12 +58,14 @@ export function SimulationView({ project, setProject, onStatus, onLog }: Props) 
     } catch (error) { onStatus(String(error)); onLog(String(error)); }
     setRunning(false);
   };
+  const side = usePane("sim-objects", { edge: "left", title: "the simulation objects", size: 250, min: 170, keep: 260 });
+  const lowerPane = usePane("sim-lower", { edge: "bottom", title: "transcript, stimulus and testbench", size: 170, min: 80, keep: 230 });
   const scope = wave && findScope(wave.root, scopePath);
   const add = (path: string) => !rows.some((r) => r.path === path) && setRows([...rows, { path }]);
   const stimulus = setup.stimulus ?? [];
 
   return (
-    <div className="sim">
+    <div className="sim" style={{ gridTemplateRows: `auto minmax(0,1fr) auto ${lowerPane.px}px` }}>
       <div className="sim-toolbar">
         <ToolButton icon="play" text primary label={running ? "Running…" : "Compile and run"} disabled={running} onClick={run} />
         <label>Simulator<Pick value={setup.simulator} options={[{ value: "iverilog", label: "Icarus Verilog" }, { value: "verilator", label: "Verilator" }]} onChange={(v) => set({ simulator: v })} /></label>
@@ -75,8 +78,8 @@ export function SimulationView({ project, setProject, onStatus, onLog }: Props) 
         <span className="grow" />
         {result && <span className={`status-chip ${result.ok ? "ok" : "bad"}`}>{result.ok ? "finished" : "failed"}</span>}
       </div>
-      <div className="sim-main">
-        <aside className="sim-side">
+      <div className="sim-main" style={{ gridTemplateColumns: `${side.px}px auto minmax(0,1fr)` }}>
+        {side.open && <aside className="sim-side">
           <div className="dock-title"><strong>sim</strong><span className="dock-meta">Structure</span></div>
           <ul className="tree sim-structure">{wave ? <ScopeTree scope={wave.root} depth={0} selected={scopePath} onSelect={setScopePath} /> : <li className="tree-group">Run the simulation to see the design hierarchy.</li>}</ul>
           <div className="dock-title"><strong>Objects</strong><span className="dock-meta">{scope?.path}</span>
@@ -90,12 +93,14 @@ export function SimulationView({ project, setProject, onStatus, onLog }: Props) 
               </li>
             ))}
           </ul>
-        </aside>
+        </aside>}
+        {side.bar}
         <div className="sim-wave">
           {wave ? (rows.length ? <WaveView data={wave} rows={rows} setRows={setRows} /> : <Empty>No signals in the wave window. Add them from Objects.</Empty>)
             : <Empty>{running ? "Compiling and simulating…" : `Press Compile and run. The testbench for ${top?.name ?? "the top module"} is generated from the setup above and the stimulus table.`}</Empty>}
         </div>
       </div>
+      {lowerPane.bar}
       <div className="sim-lower">
         <Tabs small items={["Transcript", "Stimulus", "Testbench"] as const} value={lower} onChange={setLower} />
         {lower === "Transcript" && (

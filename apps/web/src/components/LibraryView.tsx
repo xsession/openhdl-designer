@@ -11,18 +11,33 @@ const kindIcon = (m: ModuleModel) => (m.instances.length ? "design" : m.kind ===
 export function LibraryTree({ project, selectedId, onSelect, mode, onMenu }: { project: ProjectModel; selectedId?: string; onSelect: (id: string) => void; mode: "Hierarchy" | "Library"; onMenu: (event: MouseEvent, module: ModuleModel) => void }) {
   const [filter, setFilter] = useState("");
   const match = (m: ModuleModel) => m.name.toLowerCase().includes(filter.trim().toLowerCase());
-  const item = (m: ModuleModel, depth: number, label?: string, key?: string) => (
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const fold = (path: string) => setFolded((f) => { const next = new Set(f); if (!next.delete(path)) next.add(path); return next; });
+  const item = (m: ModuleModel, depth: number, label?: string, key?: string, open?: boolean) => (
     <li key={key ?? m.id} className={m.id === selectedId ? "selected" : ""} style={{ paddingLeft: 8 + depth * 14 }} draggable
-      onDragStart={(e) => { e.dataTransfer.setData("application/openhdl-module", m.name); e.dataTransfer.effectAllowed = "copy"; }} onClick={() => onSelect(m.id)} onContextMenu={(e) => onMenu(e, m)} title="Drag into a design to instantiate">
+      onDragStart={(e) => { e.dataTransfer.setData("application/openhdl-module", m.name); e.dataTransfer.effectAllowed = "copy"; }} onClick={() => onSelect(m.id)} onContextMenu={(e) => onMenu(e, m)} title={`${label ?? m.name}\nDrag into a design to instantiate`}>
+      {mode === "Hierarchy" && (open === undefined ? <span className="tree-fold" /> : <button className="tree-fold" aria-label={`${open ? "Fold" : "Unfold"} ${label ?? m.name}`} aria-expanded={open} onClick={(e) => { e.stopPropagation(); fold(key!); }}>{open ? "▾" : "▸"}</button>)}
       <Icon name={kindIcon(m)} size={14} /><span className="tree-label">{label ?? m.name}</span>
       <small>{m.id === project.top ? "top" : m.instances.length ? "design" : m.kind}</small>
     </li>
   );
   const hierarchy = useMemo(() => {
     const rows: ReactElement[] = [];
+    const wanted = filter.trim().toLowerCase();
+    const childrenOf = (m: ModuleModel, seen: Set<string>) => (seen.has(m.id) ? [] : m.instances.filter((i) => project.modules.some((x) => x.name === i.module)));
+    const found = new Map<string, boolean>();                                 // per component: is the wanted name in it or below it
+    const holds = (m: ModuleModel, label: string | undefined, seen: Set<string>): boolean => {
+      if (!wanted || (label ?? m.name).toLowerCase().includes(wanted)) return true;
+      if (found.has(m.id)) return found.get(m.id)!;
+      const below = childrenOf(m, seen).some((i) => holds(project.modules.find((x) => x.name === i.module)!, `${i.name} : ${i.module}`, new Set([...seen, m.id])));
+      found.set(m.id, below);
+      return below;
+    };
     const walk = (m: ModuleModel, depth: number, label: string | undefined, path: string, seen: Set<string>) => {
-      rows.push(item(m, depth, label, path));
-      if (seen.has(m.id)) return;
+      if (!holds(m, label, seen)) return;
+      const open = childrenOf(m, seen).length ? !!wanted || !folded.has(path) : undefined;
+      rows.push(item(m, depth, label, path, open));
+      if (!open) return;
       for (const i of m.instances) { const child = project.modules.find((x) => x.name === i.module); if (child) walk(child, depth + 1, `${i.name} : ${child.name}`, `${path}/${i.id}`, new Set([...seen, m.id])); }
     };
     const top = getTopModule(project);
@@ -31,7 +46,8 @@ export function LibraryTree({ project, selectedId, onSelect, mode, onMenu }: { p
     const loose = project.modules.filter((m) => m.id !== top?.id && !instantiated.has(m.name));
     if (loose.length) { rows.push(<li key="loose" className="tree-group">Not instantiated</li>); for (const m of loose) walk(m, 0, undefined, `loose-${m.id}`, new Set()); }
     return rows;
-  }, [project, selectedId, onMenu]);
+  }, [project, selectedId, onMenu, filter, folded]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const foldable = useMemo(() => { const out = new Set<string>(); const walk = (m: ModuleModel, path: string, seen: Set<string>) => { if (seen.has(m.id) || !m.instances.length) return; if (seen.size) out.add(path); for (const i of m.instances) { const c = project.modules.find((x) => x.name === i.module); if (c) walk(c, `${path}/${i.id}`, new Set([...seen, m.id])); } }; const top = getTopModule(project); if (top) walk(top, top.id, new Set()); return out; }, [project]);
   const groups = useMemo(() => {
     const out = new Map<string, Map<string, ModuleModel[]>>();
     for (const m of project.modules.filter(match)) {
@@ -43,10 +59,16 @@ export function LibraryTree({ project, selectedId, onSelect, mode, onMenu }: { p
     }
     return out;
   }, [project, filter]);
-  if (mode === "Hierarchy") return <ul className="tree">{hierarchy}</ul>;
+  const search = <input type="search" placeholder="Filter components" aria-label="Filter components" value={filter} onChange={(e) => setFilter(e.target.value)} />;
+  if (mode === "Hierarchy") return (
+    <>
+      <div className="tree-filter">{search}{foldable.size > 0 && <ToolButton icon="fold" label={folded.size ? "Unfold everything" : "Fold to the top level"} onClick={() => setFolded(folded.size ? new Set() : foldable)} />}</div>
+      {hierarchy.length ? <ul className="tree">{hierarchy}</ul> : <p className="muted tree-none">No component has “{filter}” in its name.</p>}
+    </>
+  );
   return (
     <>
-      <div className="tree-filter"><input placeholder="Filter components" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+      <div className="tree-filter">{search}</div>
       <ul className="tree">
         {[...groups.entries()].flatMap(([vendor, libraries]) => [
           <li key={vendor} className="tree-group"><Icon name="library" size={14} /> {vendor}</li>,

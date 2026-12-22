@@ -1,10 +1,11 @@
 // The pin planner: device and package, a top view of the package, and the assignment table.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { getTopModule, parseNumber, type ClockConstraint, type Constraints, type PinAssignment, type ProjectModel, physicalPorts } from "@openhdl/model";
 import { constraintFormats, generateConstraints, parsePinFile, type ConstraintFormat } from "@openhdl/hdl";
 import { api } from "../lib/api";
 import { download, pickFiles } from "../lib/files";
 import { Cell, Empty, Pick, RowDelete, ToolButton } from "./ui";
+import { usePane } from "../lib/panes";
 
 interface DevicePin { name: string; bank?: string; function?: string; kind: "io" | "clock" | "config" }
 interface DeviceFamily { family: string; source: string; parts: Array<{ part: string; packages: string[] }> }
@@ -125,6 +126,7 @@ export function PinPlanner({ project, setProject, onStatus }: Props) {
   const exportFile = () => download(`${project.name}.${format}`, generateConstraints({ ...project, constraints }, format));
   const unplaced = signals.filter((s) => !byPort.get(s.name)?.location).length;
 
+  const pack = usePane("pin-package", { edge: "left", title: "the package view", size: 0.42, min: 260, keep: 420 });
   return (
     <div className="pin-planner">
       <div className="form-row device-row">
@@ -139,14 +141,15 @@ export function PinPlanner({ project, setProject, onStatus }: Props) {
         <Pick<ConstraintFormat> value={format} options={(Object.keys(constraintFormats) as ConstraintFormat[]).map((f) => ({ value: f, label: constraintFormats[f] }))} onChange={setFormat} />
         <ToolButton icon="export" text label="Export" onClick={exportFile} />
       </div>
-      <div className="pin-split">
-        <div className="package-pane">
+      <div className="pin-split" style={{ "--pane": `${pack.px}px` } as CSSProperties}>
+        {pack.open && <div className="package-pane">
           <div className="detail-title"><strong>Top view</strong><span className="muted">{assigned.size} of {devicePins.length} pins used</span>
             <span className="legend"><i className="pin-free" /> free <i className="pin-used" /> assigned <i className="pin-clock" /> clock capable</span>
           </div>
           {devicePins.length ? <PackageView pins={devicePins} assigned={assigned} selected={row ? byPort.get(row)?.location : undefined} onPick={pick} /> : <Empty>{note}</Empty>}
           <p className="muted hint">{row ? `Click a free pin to place ${row}.` : "Select a signal in the table, then click a pin."}</p>
-        </div>
+        </div>}
+        {pack.bar}
         <div className="assign-pane">
           <div className="detail-title"><strong>Assignments of {top?.name}</strong><span className={unplaced ? "warn-text" : "muted"}>{unplaced ? `${unplaced} signals without a location` : "all signals placed"}</span></div>
           <table className="grid selectable">

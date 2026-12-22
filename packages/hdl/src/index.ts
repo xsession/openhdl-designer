@@ -46,9 +46,19 @@ export function generateSystemVerilogFsm(f:StateMachine):string {
  const initial=safe(f.states.find(s=>s.initial)?.name??f.states[0]?.name??'IDLE');
  const resetCond=f.reset ? (f.resetActive==='low'?`!${f.reset}`:f.reset):'1\'b0';
  const sens=f.reset&&f.resetAsync?`posedge ${f.clock} or ${f.resetActive==='low'?'negedge':'posedge'} ${f.reset}`:`posedge ${f.clock}`;
- const cases=f.states.map(s=>{const transitions=f.transitions.filter(t=>t.from===s.id).sort((a,b)=>(a.priority??0)-(b.priority??0)); let body=`      ${safe(s.name)}: begin\n`;
-   if(s.during) body+=`        ${s.during}\n`; transitions.forEach((t,i)=>{const target=safe(f.states.find(x=>x.id===t.to)?.name??initial);body+=`        ${i?'else ':''}if (${t.condition||"1'b1"}) begin ${next} = ${target};${t.action?` ${t.action}`:''} end\n`}); return body+'      end';}).join('\n');
- return `  typedef enum logic [${Math.max(0,Math.ceil(Math.log2(Math.max(2,f.states.length)))-1)}:0] { ${states} } ${type};\n  ${type} ${state}, ${next};\n\n  always_ff @(${sens}) begin\n    if (${resetCond}) ${state} <= ${initial};\n    else ${state} <= ${next};\n  end\n\n  always_comb begin\n    ${next} = ${state};\n    unique case (${state})\n${cases}\n      default: ${next} = ${initial};\n    endcase\n  end`;
+ // a transition does what its state says for leaving, its own action, then what its goal says for entering
+ const say=(text?:string)=>{const t=text?.trim();return t?(/(;|\bend|\})$/.test(t)?t:`${t};`):'';};
+ const cases=f.states.map(s=>{
+   // one without a condition is what remains when no other is taken
+   const out=f.transitions.filter(t=>t.from===s.id).sort((a,b)=>Number(!a.condition?.trim())-Number(!b.condition?.trim())||(a.priority??0)-(b.priority??0));
+   let body=`      ${safe(s.name)}: begin\n`;
+   if(s.during?.trim()) body+=`        ${say(s.during)}\n`;
+   out.forEach((t,i)=>{const goal=f.states.find(x=>x.id===t.to);body+=`        ${i?'else ':''}if (${t.condition?.trim()||"1'b1"}) begin ${[`${next} = ${safe(goal?.name??initial)};`,say(s.exit),say(t.action),say(goal?.entry)].filter(Boolean).join(' ')} end\n`});
+   return body+'      end';}).join('\n');
+ // what the statements drive is 0 unless one of them says otherwise: no latches
+ const driven=new Set([...f.states.flatMap(s=>[s.entry,s.during,s.exit]),...f.transitions.map(t=>t.action)].flatMap(text=>[...(text??'').replace(/\/\/.*|\/\*[\s\S]*?\*\//g,'').matchAll(/(?:^|[;)]|\bbegin\b|\belse\b)\s*([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*=(?!=)/g)].map(m=>m[1])));
+ const defaults=[...driven].map(name=>`    ${name} = '0;\n`).join('');
+ return `  typedef enum logic [${Math.max(0,Math.ceil(Math.log2(Math.max(2,f.states.length)))-1)}:0] { ${states} } ${type};\n  ${type} ${state}, ${next};\n\n  always_ff @(${sens}) begin\n    if (${resetCond}) ${state} <= ${initial};\n    else ${state} <= ${next};\n  end\n\n  always_comb begin\n    ${next} = ${state};\n${defaults}    unique case (${state})\n${cases}\n      default: ${next} = ${initial};\n    endcase\n  end`;
 }
 
 function patternCondition(inputs:string[], row:TruthTable['rows'][number]){return inputs.map(i=>{const v=row.values[i];if(v==='-'||v==='x'||v===undefined)return null;return `${i} == ${v}`}).filter(Boolean).join(' && ')||"1'b1"}

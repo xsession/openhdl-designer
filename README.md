@@ -17,6 +17,20 @@ The workbench has ten workspaces on one project file:
 - **Build**: analysis, synthesis (Yosys), place and route (nextpnr for iCE40 and ECP5, nextpnr-xilinx for Artix-7 and Spartan-7), bitstream; flow summary, resource usage, Fmax, netlist viewer, messages
 - **Debug**: one design on two targets. A switch in the toolbar chooses the **emulator** or the **physical FPGA**; Launch (F5) builds, then starts the emulator or loads the device with openFPGALoader. Both show the pins live and let inputs be driven; switching while a session runs moves the design to the other target
 
+The panes around the editor adapt to the work and to the window:
+
+- Drag the bar beside a pane to resize it; drag it to the edge, press its arrow or the pane's ✕ to close it. The bar stays at the edge and opens the pane again. Double-click a bar for the first size
+- The buttons at the right of the toolbar and Ctrl+B (navigator), Ctrl+J (messages) and Ctrl+Alt+B (properties) do the same; "Editor only" closes all panes and brings them back. The panes inside the workspaces (files, sections, tasks, simulation objects, transcript, package view) have the same bars. Sizes are remembered; View > Reset all pane sizes forgets them
+- The navigator filters and folds; the messages filter by severity
+- In the design diagram no component lies on another, a drawing that you have not moved stays fitted, and the wires of a selected component stand out
+
+State machines are drawn with the editor of [CHSM](https://github.com/xsession/chsm) (`apps/web/src/chsm`): states with their
+entry, do and exit statements, right-angled transitions with `[condition]/ action`, and the same machine beside it as an
+outline (linear statechart). Drag states, lines and labels in the drawing, or the arrows in the outline to another state;
+transitions are asked in the order shown, the one without a condition last. The generated SystemVerilog runs a state's exit,
+the transition's action and the next state's entry in the clock cycle in which the transition is taken; what they drive is
+0 otherwise. States inside of states are not supported, and the VHDL output has no state machines yet.
+
 Also:
 
 - Integrity checks while you edit: bus compatibility, port maps, address overlaps, field overlaps, pin clashes

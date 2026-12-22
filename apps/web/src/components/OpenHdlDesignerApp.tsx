@@ -1,5 +1,5 @@
 // The workbench: menu and tool bars, the workspace rail, the navigator, the editors and the message dock.
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from "react";
 import { createId, demoSoc, emptyProject, findModule, generatedFilesFolder, getTopModule, migrateProject, type Diagnostic, type ModuleModel, type ProjectModel } from "@openhdl/model";
 import { analyzeProject, importHDLProject } from "@openhdl/hdl";
 import { api } from "../lib/api";
@@ -7,6 +7,7 @@ import { newFsm, newTable } from "../lib/editorFactories";
 import { download, pickFiles } from "../lib/files";
 import { useHistory } from "../lib/history";
 import { copyItem, openMenu } from "../lib/contextMenu";
+import { resetPanes, usePane, usePanes } from "../lib/panes";
 import { BuildView } from "./BuildView";
 import { ComponentEditor } from "./ComponentEditor";
 import { DesignCanvas, type DesignSelection } from "./DesignCanvas";
@@ -32,6 +33,9 @@ type Workspace = (typeof workspaces)[number]["id"];
 type DesignTab = "Diagram" | "State machine" | "Truth table";
 type Menu = { title: string; items: Array<{ label: string; run: () => void; disabled?: boolean; key?: string } | null> };
 
+const onResize = (f: () => void) => { window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); };
+const RAIL = 76, STAGE = 340;                                                // what the rail takes and the editor keeps, in pixels
+
 const load = (): ProjectModel => { try { return migrateProject(JSON.parse(localStorage.getItem("openhdl-project") || "")); } catch { return demoSoc(); } };
 
 export default function OpenHdlDesignerApp() {
@@ -51,7 +55,24 @@ export default function OpenHdlDesignerApp() {
   const [menu, setMenu] = useState<string>();
   const [navMode, setNavMode] = useState<"Hierarchy" | "Library">("Hierarchy");
   const [bottomTab, setBottomTab] = useState<"Messages" | "Transcript">("Messages");
-  const [panels, setPanels] = useState({ left: true, right: true, bottom: true });
+  const [severities, setSeverities] = useState({ error: true, warning: true, info: true });
+  const width = useSyncExternalStore(onResize, () => window.innerWidth), saved = usePanes();
+  const hasInspector = workspace === "Design" && designTab === "Diagram";
+  // In a narrow window one side pane is shown at a time: the one that was opened last.
+  const leftWanted = saved.navigator?.open ?? true, rightWanted = hasInspector && (saved.properties?.open ?? true);
+  const narrow = width < 900 && leftWanted && rightWanted, rightLast = (saved.properties?.at ?? 0) > (saved.navigator?.at ?? 0);
+  const rightRoom = rightWanted && !(narrow && !rightLast) ? 200 : 0;
+  const left = usePane("navigator", { edge: "left", title: "the navigator", size: 250, min: 170, keep: RAIL + STAGE + rightRoom, crowded: narrow && rightLast });
+  const right = usePane("properties", { edge: "right", title: "the properties", size: 290, min: 200, keep: RAIL + STAGE + left.px, crowded: narrow && !rightLast });
+  const bottom = usePane("messages", { edge: "bottom", title: "the messages", size: 150, min: 70, keep: 330, open: window.innerHeight >= 800 });
+  const before = useRef<{ left: boolean; right: boolean; bottom: boolean }>(undefined);
+  const focused = !left.open && !bottom.open && !(hasInspector && right.open);
+  /** The editor alone, and back to the panes that were open. */
+  const focus = () => {
+    if (!focused) { before.current = { left: left.open, right: right.open, bottom: bottom.open }; left.setOpen(false); right.setOpen(false); bottom.setOpen(false); }
+    else { const b = before.current ?? { left: true, right: true, bottom: false }; if (b.left) left.setOpen(true); if (b.right) right.setOpen(true); if (b.bottom) bottom.setOpen(true); }
+  };
+  const showMessages = () => { bottom.setOpen(true); setBottomTab("Messages"); };
   const [theme, setTheme] = useState(() => new URLSearchParams(location.search).get("theme") || localStorage.getItem("openhdl-theme") || "light");
   const [vendor, setVendor] = useState<"import" | "export">();
   const [dialog, setDialog] = useState<Array<{ path: string; name: string; modified: string }>>();
@@ -78,6 +99,8 @@ export default function OpenHdlDesignerApp() {
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
       else if (mod && !typing && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo(); }
       else if (mod && !typing && e.key.toLowerCase() === "y") { e.preventDefault(); history.redo(); }
+      else if (mod && e.key.toLowerCase() === "b") { e.preventDefault(); if (e.altKey) right.toggle(); else left.toggle(); }
+      else if (mod && e.key.toLowerCase() === "j") { e.preventDefault(); bottom.toggle(); }
       else if (e.key === "F5") { e.preventDefault(); startDebugging(); }
       else if (e.key === "Escape") setMenu(undefined);
     };
@@ -157,17 +180,17 @@ export default function OpenHdlDesignerApp() {
     { title: "Edit", items: [{ label: "Undo", run: history.undo, disabled: !history.canUndo, key: "Ctrl+Z" }, { label: "Redo", run: history.redo, disabled: !history.canRedo, key: "Ctrl+Shift+Z" }, null, { label: "New component", run: addModule },
       { label: "Make the open component the top", run: () => module && setProject((p) => ({ ...p, top: module.id })), disabled: !module || module.id === project.top }] },
     { title: "View", items: [
-      { label: panels.left ? "Hide navigator" : "Show navigator", run: () => setPanels((p) => ({ ...p, left: !p.left })) }, { label: panels.right ? "Hide properties" : "Show properties", run: () => setPanels((p) => ({ ...p, right: !p.right })) },
-      { label: panels.bottom ? "Hide messages" : "Show messages", run: () => setPanels((p) => ({ ...p, bottom: !p.bottom })) }, null, { label: theme === "light" ? "Dark theme" : "Light theme", run: () => setTheme(theme === "light" ? "dark" : "light") },
+      { label: left.open ? "Close the navigator" : "Open the navigator", run: left.toggle, key: "Ctrl+B" }, { label: right.open ? "Close the properties" : "Open the properties", run: right.toggle, disabled: !hasInspector, key: "Ctrl+Alt+B" },
+      { label: bottom.open ? "Close the messages" : "Open the messages", run: bottom.toggle, key: "Ctrl+J" }, { label: focused ? "Bring the panes back" : "Editor only", run: focus }, { label: "Reset all pane sizes", run: resetPanes }, null, { label: theme === "light" ? "Dark theme" : "Light theme", run: () => setTheme(theme === "light" ? "dark" : "light") },
     ] },
-    { title: "Processing", items: [{ label: "Check design integrity", run: () => { setPanels((p) => ({ ...p, bottom: true })); setBottomTab("Messages"); say(`${counts.error} errors, ${counts.warning} warnings, ${counts.info} notes`); } },
+    { title: "Processing", items: [{ label: "Check design integrity", run: () => { showMessages(); say(`${counts.error} errors, ${counts.warning} warnings, ${counts.info} notes`); } },
       { label: "Generate HDL", run: () => setWorkspace("HDL") }, { label: "Simulate", run: () => setWorkspace("Simulation") }, { label: "Compile", run: () => setWorkspace("Build") }, { label: "Start debugging (F5)", run: startDebugging }] },
   ];
-  const showInspector = workspace === "Design" && designTab === "Diagram" && panels.right;
-  const shell = `workbench${panels.left ? "" : " no-left"}${showInspector ? "" : " no-right"}${panels.bottom ? "" : " no-bottom"}`;
+  const shell = { "--left": `${left.px}px`, "--right": `${hasInspector ? right.px : 0}px`, "--right-bar": hasInspector ? "auto" : "0px", "--bottom": `${bottom.px}px` } as CSSProperties;
+  const shown = diagnostics.filter((d) => severities[d.severity as keyof typeof severities] ?? true);
 
   return (
-    <main className={shell} onClick={() => menu && setMenu(undefined)}>
+    <main className="workbench" style={shell} onClick={() => menu && setMenu(undefined)}>
       <header className="menubar">
         <div className="brand"><Icon name="chip" size={18} /><strong>OpenHDL Designer</strong></div>
         {menus.map((m) => (
@@ -201,6 +224,11 @@ export default function OpenHdlDesignerApp() {
         <label className="project-name">Project<input value={project.name} onChange={(e) => setProject((p) => ({ ...p, name: e.target.value }))} aria-label="Project name" /></label>
         <label className="project-path">File<input className="mono" value={projectPath} onChange={(e) => setProjectPath(e.target.value)} aria-label="Project file" /></label>
         <span className="grow" />
+        <ToolButton icon="paneLeft" label="Navigator (Ctrl+B)" active={left.open} onClick={left.toggle} />
+        <ToolButton icon="paneBottom" label="Messages (Ctrl+J)" active={bottom.open} onClick={bottom.toggle} />
+        <ToolButton icon="paneRight" label={hasInspector ? "Properties (Ctrl+Alt+B)" : "Properties: shown with the design diagram"} active={hasInspector && right.open} disabled={!hasInspector} onClick={right.toggle} />
+        <ToolButton icon="focus" label={focused ? "Bring the panes back" : "Editor only: close all panes"} active={focused} onClick={focus} />
+        <span className="sep" />
         <ToolButton icon="theme" label={theme === "light" ? "Dark theme" : "Light theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")} />
       </div>
 
@@ -210,13 +238,14 @@ export default function OpenHdlDesignerApp() {
         ))}
       </nav>
 
-      {panels.left && (
+      {left.open && (
         <aside className="dock dock-left">
-          <header className="dock-title"><strong>Project navigator</strong><span className="dock-actions"><ToolButton icon="plus" label="New component" onClick={addModule} /></span></header>
+          <header className="dock-title"><strong>Project navigator</strong><span className="dock-actions"><ToolButton icon="plus" label="New component" onClick={addModule} /><ToolButton icon="close" label="Close the navigator (Ctrl+B)" onClick={() => left.setOpen(false)} /></span></header>
           <Tabs small items={["Hierarchy", "Library"] as const} value={navMode} onChange={setNavMode} />
           <div className="dock-scroll"><LibraryTree project={project} mode={navMode} onMenu={moduleMenu} selectedId={module?.id} onSelect={(id) => { setSelectedModuleId(id); setSelection(undefined); if (["Project", "Library", "Pins", "Simulation", "Build", "Debug"].includes(workspace)) setWorkspace("Component"); }} /></div>
         </aside>
       )}
+      {left.bar}
 
       <section className="stage">
         <header className="crumbs">
@@ -230,7 +259,7 @@ export default function OpenHdlDesignerApp() {
           {workspace === "Library" && <LibraryView project={project} setProject={setProject} onSelect={setSelectedModuleId} onStatus={say} onLog={appendLog} />}
           {workspace === "Component" && (module ? <div className="page-fill"><ComponentEditor project={project} module={module} update={updateModule} /></div> : <Empty>No component is open.</Empty>)}
           {workspace === "Design" && module && designTab === "Diagram" && <DesignCanvas project={project} module={module} update={updateModule} selection={selection} onSelect={setSelection} onOpenModule={openModule} onStatus={setStatus} place={place} onPlaced={() => setPlace(undefined)}
-            onProperties={() => { setPanels((p) => ({ ...p, right: true })); setTimeout(() => document.querySelector<HTMLInputElement>(".dock-right input:not([readonly])")?.select(), 60); }} />}
+            onProperties={() => { right.setOpen(true); setTimeout(() => document.querySelector<HTMLInputElement>(".dock-right input:not([readonly])")?.select(), 60); }} />}
           {workspace === "Design" && module && designTab === "State machine" && ((module.fsms ?? []).length ? <FsmEditor module={module} update={updateModule} />
             : <Empty>{module.name} has no state machine. <ToolButton icon="plus" text label="Add a state machine" onClick={() => updateModule({ ...module, fsms: [newFsm()], kind: module.instances.length ? module.kind : "fsm" })} /></Empty>)}
           {workspace === "Design" && module && designTab === "Truth table" && ((module.truthTables ?? []).length ? <TruthEditor module={module} update={updateModule} />
@@ -244,21 +273,31 @@ export default function OpenHdlDesignerApp() {
         </div>
       </section>
 
-      {showInspector && module && (
+      {hasInspector && right.bar}
+      {hasInspector && right.open && module && (
         <aside className="dock dock-right">
-          <header className="dock-title"><strong>Properties</strong></header>
+          <header className="dock-title"><strong>Properties</strong><span className="dock-actions"><ToolButton icon="close" label="Close the properties (Ctrl+Alt+B)" onClick={() => right.setOpen(false)} /></span></header>
           <div className="dock-scroll"><DesignInspector project={project} module={module} update={updateModule} selection={selection} onOpenModule={openModule} /></div>
         </aside>
       )}
 
-      {panels.bottom && (
+      {bottom.bar}
+      {bottom.open && (
         <section className="dock dock-bottom">
-          <Tabs small items={[{ id: "Messages", label: <>Messages <span className="count count-error">{counts.error}</span><span className="count count-warning">{counts.warning}</span><span className="count count-info">{counts.info + toolMessages.length}</span></> }, { id: "Transcript", label: "Transcript" }]} value={bottomTab} onChange={setBottomTab} />
+          <header className="dock-tabs">
+            <Tabs small items={["Messages", "Transcript"] as const} value={bottomTab} onChange={setBottomTab} />
+            {bottomTab === "Messages" && (["error", "warning", "info"] as const).map((s) => (
+              <button key={s} className={`count count-${s}${severities[s] ? "" : " off"}`} aria-pressed={severities[s]} title={`${severities[s] ? "Hide" : "Show"} the ${{ error: "errors", warning: "warnings", info: "notes" }[s]}`} onClick={() => setSeverities((v) => ({ ...v, [s]: !v[s] }))}>{counts[s]} {{ error: "errors", warning: "warnings", info: "notes" }[s]}</button>
+            ))}
+            <span className="grow" />
+            <ToolButton icon="close" label="Close the messages (Ctrl+J)" onClick={() => bottom.setOpen(false)} />
+          </header>
           <div className="dock-scroll">
             {bottomTab === "Messages" ? (
               diagnostics.length + toolMessages.length === 0 ? <div className="message-row info">No problems: the design passes every integrity check.</div> : (
                 <>
-                  {diagnostics.map((d, i) => (
+                  {shown.length === 0 && toolMessages.length === 0 && <div className="message-row info">{diagnostics.length} messages are hidden by the buttons above.</div>}
+                  {shown.map((d, i) => (
                     <button key={i} className={`message-row ${d.severity}`} onClick={() => { if (d.moduleId) { setSelectedModuleId(d.moduleId); setWorkspace(/^(BUSIF|MAP)/.test(d.code) ? "Component" : /^PIN|^CLOCK/.test(d.code) ? "Pins" : /^CONNECTION|NET|INSTANCE|UNRESOLVED/.test(d.code) ? "Design" : workspace); } }}>
                       <Icon name={d.severity === "info" ? "check" : "warning"} size={14} /><span className="message-code">{d.code}</span><span>{d.message}</span>
                     </button>
@@ -274,7 +313,7 @@ export default function OpenHdlDesignerApp() {
       <footer className="statusbar">
         <span className="status-text">{status}</span>
         <span className="grow" />
-        <button onClick={() => { setPanels((p) => ({ ...p, bottom: true })); setBottomTab("Messages"); }}>{counts.error} errors · {counts.warning} warnings</button>
+        <button title="Show the messages" onClick={() => (bottom.open && bottomTab === "Messages" ? bottom.setOpen(false) : showMessages())}>{counts.error} errors · {counts.warning} warnings</button>
         <span>top {getTopModule(project)?.name}</span>
         <span>{project.constraints?.device?.part ? `${project.constraints.device.family} ${project.constraints.device.part} ${project.constraints.device.package}` : "no device"}</span>
         <span>schema v{project.schemaVersion} · rev {project.revision ?? 0}</span>

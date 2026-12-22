@@ -4,6 +4,7 @@ import { getTopModule, type ProjectModel } from "@openhdl/model";
 import { api } from "../lib/api";
 import { NetlistView, type YNetlist } from "./NetlistView";
 import { Empty, Icon, Tabs, ToolButton } from "./ui";
+import { usePane } from "../lib/panes";
 
 interface Stage { stage: string; command: string; ok: boolean; exitCode: number | null; output: string; durationMs: number; skipped?: string }
 interface SynthResult {
@@ -38,6 +39,7 @@ export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
     } catch (error) { onStatus(String(error)); }
     setRunning(false);
   };
+  const side = usePane("build-tasks", { edge: "left", title: "the tasks", size: 270, min: 200, keep: 280 });
   const stage = (name: string) => result?.stages.find((s) => s.stage === name);
   const state = (name: string) => { const s = stage(name); return !s ? (running ? "pending" : "idle") : s.skipped ? "skipped" : s.ok ? "ok" : "bad"; };
   const cells = Object.entries(result?.cells ?? {}).filter(([k]) => k !== "$scopeinfo").sort((a, b) => b[1] - a[1]);
@@ -52,8 +54,8 @@ export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
   ];
 
   return (
-    <div className="build">
-      <aside className="build-tasks">
+    <div className="build" style={{ gridTemplateColumns: `${side.px}px auto minmax(0,1fr)` }}>
+      {side.open && <aside className="build-tasks">
         <div className="dock-title"><strong>Tasks</strong><span className="dock-meta">Compilation</span></div>
         <div className="build-run">
           <ToolButton icon="play" text primary label={running ? "Compiling…" : "Start compilation"} disabled={running} onClick={run} />
@@ -69,7 +71,8 @@ export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
           ); })}
         </ol>
         <p className="muted hint">Yosys elaborates and synthesises for the device family; nextpnr places and routes iCE40 and ECP5 parts, and Artix-7 and Spartan-7 parts when the server has the openXC7 package; other families stop after synthesis and use the exported constraints in the vendor tool.</p>
-      </aside>
+      </aside>}
+      {side.bar}
       <div className="build-main">
         <Tabs items={["Flow summary", "Resource usage", "Netlist viewer", "Messages", "Toolchain"] as const} value={view} onChange={setView} />
         <div className="build-body">

@@ -6,6 +6,7 @@ import {
   type ModuleKind, type ModuleModel, type ProjectModel, type Register,
 } from "@openhdl/model";
 import { Cell, Empty, Icon, Pick, RowDelete, ToolButton } from "./ui";
+import { usePane } from "../lib/panes";
 
 type Props = { project: ProjectModel; module: ModuleModel; update: (module: ModuleModel) => void };
 type Section = "General" | "Parameters" | "Ports" | "Bus interfaces" | "Memory maps" | "Address spaces" | "Implementation" | "File sets";
@@ -16,14 +17,15 @@ const removeAt = <T,>(list: T[], index: number) => list.filter((_, i) => i !== i
 
 export function ComponentEditor({ project, module, update }: Props) {
   const [section, setSection] = useState<Section>("General");
+  const tree = usePane("component-sections", { edge: "left", title: "the sections", size: 210, min: 150, keep: 280 });
   const problems = useMemo(() => checkComponent(project, module), [project, module]);
   const sections: Array<[Section, number | undefined]> = [
     ["General", undefined], ["Parameters", module.generics?.length ?? 0], ["Ports", module.ports.length], ["Bus interfaces", module.busInterfaces?.length ?? 0],
     ["Memory maps", module.memoryMaps?.length ?? 0], ["Address spaces", module.addressSpaces?.length ?? 0], ["Implementation", module.textBlocks?.length ?? 0], ["File sets", module.fileSets?.length ?? 0],
   ];
   return (
-    <div className="component-editor">
-      <nav className="section-tree" aria-label="Component sections">
+    <div className="component-editor" style={{ gridTemplateColumns: `${tree.px}px auto minmax(0,1fr)` }}>
+      {tree.open && <nav className="section-tree" aria-label="Component sections">
         <div className="section-tree-title"><Icon name="component" /> {module.name}</div>
         {sections.map(([name, count]) => (
           <button key={name} className={name === section ? "active" : ""} onClick={() => setSection(name)}>
@@ -34,7 +36,8 @@ export function ComponentEditor({ project, module, update }: Props) {
           {problems.length ? `${problems.length} integrity ${problems.length === 1 ? "problem" : "problems"}` : "Integrity: valid"}
           {problems.slice(0, 6).map((p, i) => <small key={i}>{p.message.replace(`${module.name}.`, "").replace(`${module.name}: `, "")}</small>)}
         </div>
-      </nav>
+      </nav>}
+      {tree.bar}
       <div className="section-body">
         {section === "General" && <General project={project} module={module} update={update} />}
         {section === "Parameters" && <Parameters module={module} update={update} />}

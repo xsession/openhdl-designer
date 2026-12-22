@@ -8,7 +8,10 @@ import {
   createId, findBus, modesCompatible, resolveInterface,
   type BusInterface, type Instance, type InterfaceMode, type ModuleModel, type NetEndpoint, type Port, type ProjectModel,
 } from "@openhdl/model";
+import { arrange, freeSpot, spread, type Box } from "../lib/arrange";
+import { AutoFit, FIT } from "../lib/autofit";
 import { copyItem, openMenu } from "../lib/contextMenu";
+import { setPane, usePanes } from "../lib/panes";
 import { Icon, ToolButton } from "./ui";
 
 export type DesignSelection = { kind: "instance" | "interconnection" | "net" | "interface"; id: string } | undefined;
@@ -26,6 +29,9 @@ const outward = (mode: InterfaceMode) => mode === "master" || mode === "mirrored
 const busShort = (busType: string) => busType.split(":")[2] ?? busType;
 const moduleOf = (project: ProjectModel, i: Instance) => project.modules.find((m) => m.name === i.module || m.id === i.module);
 
+/** Room for the longest name of one side of a box: the name, its bus and the margins. */
+const sideWidth = (rows: Row[]) => Math.max(40, ...rows.map((r) => r.label.length * 7.1 + (r.kind === "bus" ? (r.busName?.length ?? 0) * 6.6 + 5 : 0) + 30));
+
 function RowView({ row }: { row: Row }) {
   return (
     <div className={`df-row df-${row.side} df-${row.kind}${row.connected ? " connected" : ""}`}>
@@ -39,13 +45,14 @@ function RowView({ row }: { row: Row }) {
 
 function ComponentNode({ data, selected }: NodeProps<Node<ComponentData, "component">>) {
   const left = data.rows.filter((r) => r.side === "left"), right = data.rows.filter((r) => r.side === "right");
+  const [l, r] = [sideWidth(left), sideWidth(right)];
   return (
     <div className={`df-component kind-${data.kind}${data.hierarchical ? " hierarchical" : ""}${data.missing ? " missing" : ""}${selected ? " selected" : ""}`}>
       <header>
         <strong>{data.name}</strong>
         <span>{data.module}{data.missing ? " (unresolved)" : ""}</span>
       </header>
-      <div className="df-sides">
+      <div className="df-sides" style={{ gridTemplateColumns: `minmax(0,${l}fr) minmax(0,${r}fr)` }}>
         <div className="df-side">{left.map((r) => <RowView key={r.key} row={r} />)}</div>
         <div className="df-side">{right.map((r) => <RowView key={r.key} row={r} />)}</div>
       </div>
@@ -70,12 +77,15 @@ function LaneNode({ data }: NodeProps<Node<LaneData, "lane">>) {
 }
 
 const nodeTypes: NodeTypes = { component: ComponentNode, end: EndNode, lane: LaneNode };
-const ROW = 24, HEAD = 46, COMPONENT_WIDTH = 250;
+const ROW = 24, HEAD = 46, MIN_WIDTH = 230, MAX_WIDTH = 520;
+const LEFT = 190;                                                          // the components start right of the design's inputs
 
 function Canvas({ project, module, update, selection, onSelect, onOpenModule, onStatus, onProperties, place, onPlaced }: Props) {
   const flow = useReactFlow();
   const [allPorts, setAllPorts] = useState(false);
   const [toAdd, setToAdd] = useState("");
+  const [fit, setFit] = useState(0);
+  const map = usePanes()["overview-map"]?.open ?? true;
   const candidates = project.modules.filter((m) => m.id !== module.id);
 
   const graph = useMemo(() => {
@@ -85,6 +95,7 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
     const netPorts = new Set(module.nets.flatMap((n) => [n.from, ...n.to]).map(portKey));
     const nodes: Node[] = [];
     let maxX = 600, maxY = 300, minY = 0;
+    const boxes: Box[] = [], contents = new Map<string, ComponentData>();
 
     for (const instance of module.instances) {
       const definition = moduleOf(project, instance);
@@ -100,10 +111,17 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
         rows.push({ key: p.id, handle: p.id, label: `${p.name}${p.width ? `[${p.width}]` : ""}`, kind: "port", connected: inNet, side: p.direction === "output" ? "right" : "left" });
       }
       const height = HEAD + Math.max(rows.filter((r) => r.side === "left").length, rows.filter((r) => r.side === "right").length, 1) * ROW + 26;
-      maxX = Math.max(maxX, instance.position.x + COMPONENT_WIDTH); maxY = Math.max(maxY, instance.position.y + height); minY = Math.min(minY, instance.position.y);
       const data: ComponentData = { name: instance.name, module: instance.module, kind: definition?.kind ?? "blackbox", missing: !definition, hierarchical: (definition?.instances.length ?? 0) > 0,
         vlnv: definition?.vlnv ? `${definition.vlnv.vendor}:${definition.vlnv.library}:${definition.vlnv.version}` : undefined, rows };
-      nodes.push({ id: instance.id, type: "component", position: instance.position, data, selected: selection?.kind === "instance" && selection.id === instance.id, style: { width: COMPONENT_WIDTH } });
+      const width = Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.max(instance.name.length, instance.module.length) * 7.8 + 24, sideWidth(rows.filter((r) => r.side === "left")) + sideWidth(rows.filter((r) => r.side === "right")) + 6)));
+      boxes.push({ id: instance.id, x: instance.position.x, y: instance.position.y, width, height });
+      contents.set(instance.id, data);
+    }
+    const places = spread(boxes, LEFT);                                      // boxes of an imported design may lie on each other
+    for (const b of boxes) {
+      Object.assign(b, places.get(b.id));
+      maxX = Math.max(maxX, b.x + b.width); maxY = Math.max(maxY, b.y + b.height); minY = Math.min(minY, b.y);
+      nodes.push({ id: b.id, type: "component", position: { x: b.x, y: b.y }, data: contents.get(b.id)!, selected: selection?.kind === "instance" && selection.id === b.id, style: { width: b.width } });
     }
 
     const ownMapped = new Set((module.busInterfaces ?? []).flatMap((b) => b.portMaps.map((m) => m.physical)));
@@ -144,12 +162,18 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
       const port = module.ports.find((p) => p.id === e.portId || p.name === e.portId);
       return { node: `port:${port?.id ?? e.portId}`, handle: port?.id ?? e.portId };
     };
+    // The wires leaving one box turn at different places, so that they do not all lie on one line.
+    const leaving = new Map<string, number>(), turn = new Map<string, number>();
+    for (const n of module.nets) { const from = portEnd(n.from).node; turn.set(n.id, leaving.get(from) ?? 0); leaving.set(from, (leaving.get(from) ?? 0) + 1); }
     for (const n of module.nets) n.to.forEach((sink, k) => {
       const a = portEnd(n.from), b = portEnd(sink);
-      edges.push({ id: `net:${n.id}:${k}`, source: a.node, sourceHandle: a.handle, target: b.node, targetHandle: b.handle, type: "smoothstep", className: "df-edge-net",
-        label: k === 0 ? `${n.name}${n.width ? `[${n.width}]` : ""}` : undefined, selected: selection?.kind === "net" && selection.id === n.id, style: { strokeWidth: n.width ? 2 : 1.2 } });
+      edges.push({ id: `net:${n.id}:${k}`, source: a.node, sourceHandle: a.handle, target: b.node, targetHandle: b.handle, type: "smoothstep", className: "df-edge-net", pathOptions: { stepPosition: 0.15 + 0.7 * ((turn.get(n.id)! + 0.5) / leaving.get(a.node)!) },
+        label: k === 0 ? `${n.name}${n.width ? `[${n.width}]` : ""}` : undefined, selected: selection?.kind === "net" && selection.id === n.id, style: { strokeWidth: n.width ? 2 : 1.2 } } as Edge);
     });
-    return { nodes, edges };
+    // What belongs to the selection stands out, the other wires step back.
+    const centre = selection?.kind === "instance" || selection?.kind === "interface" ? selection.id : undefined;
+    if (selection) for (const e of edges) { const near = centre ? e.source === centre || e.target === centre : e.selected; e.className += near ? " near" : " far"; if (near) e.zIndex = 5; }
+    return { nodes, edges, boxes };
   }, [project, module, allPorts, selection]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
@@ -163,12 +187,13 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
     if (definition.id === module.id) return onStatus("A design cannot contain itself");
     let instanceName = `u_${definition.name}`;
     for (let n = 1; module.instances.some((i) => i.name === instanceName); n++) instanceName = `u_${definition.name}_${n}`;
-    const at = position ?? { x: 260 + (module.instances.length % 3) * 320, y: 60 + Math.floor(module.instances.length / 3) * 260 };
+    const rows = Math.max(definition.ports.filter((p) => p.direction !== "output").length, definition.ports.filter((p) => p.direction === "output").length, 3);
+    const at = freeSpot({ id: "", ...(position ?? { x: 260, y: 60 }), width: 320, height: HEAD + rows * ROW + 26 }, graph.boxes, LEFT, 40);
     const instance: Instance = { id: createId(), name: instanceName, module: definition.name, position: at, ports: definition.ports.map((p) => ({ ...p, id: createId() })), connections: {}, parameters: {} };
     update({ ...module, kind: module.kind === "text" || module.kind === "blackbox" ? "block" : module.kind, instances: [...module.instances, instance] });
     onSelect({ kind: "instance", id: instance.id });
     onStatus(`Added ${instanceName}`);
-  }, [project, module, update, onSelect, onStatus]);
+  }, [project, module, update, onSelect, onStatus, graph.boxes]);
 
   useEffect(() => { if (place) { addInstance(place.name); onPlaced(); } }, [place]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -231,7 +256,6 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
   };
 
   const layout = () => {
-    const level = new Map(module.instances.map((i) => [i.id, 0]));
     const links: Array<[string, string]> = [];
     for (const c of module.interconnections ?? []) {
       const a = resolveInterface(project, module, c.a), b = resolveInterface(project, module, c.b);
@@ -241,16 +265,9 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
       links.push(outward(a.iface.mode) ? [c.a.instanceId, c.b.instanceId] : [c.b.instanceId, c.a.instanceId]);
     }
     for (const n of module.nets) for (const t of n.to) if (n.from.instanceId && t.instanceId) links.push([n.from.instanceId, t.instanceId]);
-    for (let pass = 0; pass < module.instances.length; pass++) for (const [from, to] of links) if (from !== to && (level.get(to) ?? 0) <= (level.get(from) ?? 0) && (level.get(from) ?? 0) < module.instances.length) level.set(to, (level.get(from) ?? 0) + 1);
-    const columns = new Map<number, number>();
-    update({ ...module, instances: module.instances.map((i) => {
-      const column = level.get(i.id) ?? 0, y = columns.get(column) ?? 40;
-      const definition = moduleOf(project, i);
-      const rows = Math.max((definition?.busInterfaces ?? []).length + 2, 4);
-      columns.set(column, y + HEAD + rows * ROW + 70);
-      return { ...i, position: { x: 260 + column * 340, y } };
-    }) });
-    setTimeout(() => flow.fitView({ padding: 0.12, duration: 300 }), 50);
+    const at = arrange(graph.boxes, links, { x: 260, y: 40 });
+    update({ ...module, instances: module.instances.map((i) => ({ ...i, position: at.get(i.id) ?? i.position })) });
+    setFit((n) => n + 1);
   };
 
   const chosen = (kind: "node" | "edge", id: string) => {
@@ -278,10 +295,12 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
       { label: "Open the component", keys: "double click", off: !!several || !moduleOf(project, instance), run: () => onOpenModule(instance.module) },
       { label: `Duplicate${several}`, run: () => {
         const names = new Set(module.instances.map((i) => i.name));
+        const taken = [...graph.boxes];
+        const spot = (id: string) => { const b = graph.boxes.find((x) => x.id === id)!, at = freeSpot({ ...b, x: b.x + 40, y: b.y + 40 }, taken, LEFT, 40); taken.push({ ...b, ...at }); return at; };
         const copies = module.instances.filter((i) => ids.has(i.id)).map((i) => {
           let name = i.name; for (let n = 1; names.has(name); n++) name = `${i.name.replace(/_\d+$/, "")}_${n}`;
           names.add(name);
-          return { ...structuredClone(i), id: createId(), name, position: { x: i.position.x + 40, y: i.position.y + 40 }, ports: i.ports.map((p) => ({ ...p, id: createId() })), connections: {} };
+          return { ...structuredClone(i), id: createId(), name, position: spot(i.id), ports: i.ports.map((p) => ({ ...p, id: createId() })), connections: {} };
         });
         update({ ...module, instances: [...module.instances, ...copies] });
         onSelect({ kind: "instance", id: copies[0].id });
@@ -316,11 +335,21 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
       module.name,
       { label: "Arrange by data flow", off: !module.instances.length, run: layout },
       { label: allPorts ? "Show only ad hoc ports" : "Show all ports", run: () => setAllPorts((v) => !v) },
-      { label: "Fit the drawing", run: () => void flow.fitView({ padding: 0.12, duration: 300 }) },
+      { label: "Fit the drawing", run: () => setFit((n) => n + 1) },
       null,
       "Place here",
       ...candidates.map((m) => ({ label: m.name, run: () => addInstance(m.name, { x: Math.round(at.x / 10) * 10, y: Math.round(at.y / 10) * 10 }) })),
     ]);
+  };
+
+  /** Boxes put down on another one move to the nearest free place; the others stay where they are shown. */
+  const dropped = (_: unknown, node: Node, all: Node[]) => {
+    const moved = new Map((all.length ? all : [node]).filter((n) => n.type === "component").map((n) => [n.id, n.position]));
+    if (!moved.size) return;
+    const placed = graph.boxes.filter((b) => !moved.has(b.id));
+    for (const b of graph.boxes) if (moved.has(b.id)) placed.push({ ...b, ...freeSpot({ ...b, ...moved.get(b.id)! }, placed, LEFT) });
+    const at = new Map(placed.map((b) => [b.id, { x: b.x, y: b.y }]));
+    update({ ...module, instances: module.instances.map((i) => ({ ...i, position: at.get(i.id) ?? i.position })) });
   };
 
   const onDrop = (event: DragEvent) => {
@@ -333,8 +362,8 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
   return (
     <ReactFlow
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect} onDelete={remove}
-      connectionMode={"loose" as never} fitView fitViewOptions={{ padding: 0.12 }} minZoom={0.15} deleteKeyCode={["Delete", "Backspace"]} snapToGrid snapGrid={[10, 10]}
-      onNodeDragStop={(_, node) => node.type === "component" && update({ ...module, instances: module.instances.map((i) => (i.id === node.id ? { ...i, position: node.position } : i)) })}
+      connectionMode={"loose" as never} className={module.nets.length > 20 ? "many-nets" : ""} fitView fitViewOptions={FIT} minZoom={0.05} deleteKeyCode={["Delete", "Backspace"]} snapToGrid snapGrid={[10, 10]}
+      onNodeDragStop={dropped}
       onNodeClick={(_, node) => onSelect(node.type === "component" ? { kind: "instance", id: node.id } : node.type === "end" ? { kind: "interface", id: node.id } : undefined)}
       onEdgeClick={(_, edge) => onSelect(edge.id.startsWith("ic:") ? { kind: "interconnection", id: edge.id.slice(3) } : { kind: "net", id: edge.id.split(":")[1] })}
       onPaneClick={() => onSelect(undefined)}
@@ -344,8 +373,9 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
       onDragOver={(e) => { if (e.dataTransfer.types.includes("application/openhdl-module")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }} onDrop={onDrop}
     >
       <Background gap={20} size={1} />
-      <Controls showInteractive={false} />
-      <MiniMap pannable zoomable nodeClassName={(n) => `mini-${n.type}`} />
+      <Controls showInteractive={false} fitViewOptions={FIT} />
+      <AutoFit subject={`${module.id}/${allPorts}/${fit}`} />
+      {map && <MiniMap pannable zoomable nodeClassName={(n) => `mini-${n.type}`} />}
       <FlowPanel position="top-left" className="df-toolbar">
         <select value={toAdd} onChange={(e) => setToAdd(e.target.value)} aria-label="Component to add">
           <option value="">Add component…</option>
@@ -354,6 +384,7 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
         <ToolButton icon="plus" label="Add instance" disabled={!toAdd} onClick={() => addInstance(toAdd)} />
         <ToolButton icon="design" label="Arrange by data flow" onClick={layout} />
         <ToolButton icon="pins" label={allPorts ? "Show only ad hoc ports" : "Show all ports"} active={allPorts} onClick={() => setAllPorts((v) => !v)} />
+        <ToolButton icon="map" label={map ? "Hide the overview map" : "Show the overview map"} active={map} onClick={() => setPane("overview-map", { open: !map })} />
         <span className="df-legend">
           <i className="df-bus-handle mode-master" /> master <i className="df-bus-handle mode-slave" /> slave <i className="df-bus-handle mode-mirroredMaster" /> mirrored <i className="df-port-handle" /> port
         </span>
