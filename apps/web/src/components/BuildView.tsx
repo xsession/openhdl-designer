@@ -12,9 +12,17 @@ interface SynthResult {
   utilization?: Record<string, { used: number; available: number }>; fmax?: Record<string, { achieved: number; constraint?: number }>; netlist?: YNetlist; bitstream?: string;
 }
 interface Tool { name: string; available: boolean; path?: string; version?: string }
+const framed = typeof window !== "undefined" && window.parent !== window;
 type Props = { project: ProjectModel; onStatus: (text: string) => void; onLog: (text: string) => void; onProblems: (text: string[]) => void };
 const tasks = ["elaborate", "synthesize", "place and route", "assemble"] as const;
 const taskNames: Record<string, string> = { elaborate: "Analysis and elaboration", synthesize: "Synthesis", "place and route": "Place and route", assemble: "Assembler" };
+/** Hands the programming file to the FPGA loader of the program around this page (the embeddyn Lab). It is chosen there,
+ *  not programmed. openFPGALoader names a Xilinx part with its package (xc7a35tcsg324); others it finds by itself. */
+function toLoader(project: ProjectModel, file: string) {
+  const device = project.constraints?.device, board = project.debug?.hardware?.board;
+  const part = /^x[ca]\d/i.test(device?.part ?? "") && device?.package ? `${device.part}${device.package}`.toLowerCase() : undefined;
+  window.parent.postMessage({ type: "embeddyn:link", link: { ws: "loader", file, ...(board ? { board } : part ? { part } : {}) } }, "*");
+}
 type View = "Flow summary" | "Resource usage" | "Netlist viewer" | "Messages" | "Toolchain";
 
 export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
@@ -77,7 +85,8 @@ export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
         <Tabs items={["Flow summary", "Resource usage", "Netlist viewer", "Messages", "Toolchain"] as const} value={view} onChange={setView} />
         <div className="build-body">
           {view === "Flow summary" && (
-            <table className="grid summary"><tbody>{summary.filter(([, v]) => v !== "").map(([k, v, cls]) => <tr key={k}><th>{k}</th><td className={cls ? `${cls}-text` : ""}>{v}</td></tr>)}</tbody></table>
+            <>{framed && result?.ok && result.bitstream && <p><button className="tool-button text" title="Choose this programming file in the FPGA loader; nothing is programmed yet" onClick={() => toLoader(project, result.bitstream!)}><span>Open in the FPGA loader</span></button></p>}
+            <table className="grid summary"><tbody>{summary.filter(([, v]) => v !== "").map(([k, v, cls]) => <tr key={k}><th>{k}</th><td className={cls ? `${cls}-text` : ""}>{v}</td></tr>)}</tbody></table></>
           )}
           {view === "Resource usage" && (cells.length ? (
             <table className="grid"><thead><tr><th>Cell type</th><th>Count</th><th className="bar-col">Share</th></tr></thead>
