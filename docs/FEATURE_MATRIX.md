@@ -12,7 +12,8 @@ Model and generation
 - Structural SystemVerilog/Verilog and VHDL generation
 - Register bank (SystemVerilog; APB4, AXI4-Lite, Wishbone, Avalon-MM), C header, Markdown register page
 - Testbench generation (clock, reset, stimulus list, VCD dump)
-- Constraint writers: QSF, SDC, XDC, PCF, LPF, UCF, CST; pin file reader for QSF, XDC, PCF, LPF, UCF
+- Constraint writers: QSF, SDC, XDC, PCF, LPF, UCF, CST, PDC, and readers for all of them
+- Projects of Vivado, ISE, Quartus Prime, Diamond and Radiant: import and export; the exported scripts were checked against the documented commands, not in the vendors' tools
 - IP-XACT 1685-2014 export of components, designs, bus and abstraction definitions; import of 2009, 2014 and 2022 documents
 - Integrity checks: bus and mode compatibility, port maps, fan-out, address and field overlaps, pin clashes
 

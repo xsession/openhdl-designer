@@ -24,7 +24,7 @@ const keywords: Record<string, RegExp> = {
   tcl: /\b(set_location_assignment|set_instance_assignment|set_global_assignment|set_property|create_clock|get_ports|set_io|set_frequency|LOCATE|COMP|SITE|IOBUF|PORT|FREQUENCY|NET|LOC)\b/g,
   xml: /(&lt;\/?[A-Za-z:]+|\/?&gt;)/g,
 };
-export const languageOf = (file: string) => /\.(sv|v|svh|vh)$/.test(file) ? "sv" : /\.vhdl?$/.test(file) ? "vhdl" : /\.h$/.test(file) ? "c" : /\.xml$/.test(file) ? "xml" : /\.(qsf|sdc|xdc|pcf|lpf|ucf|cst)$/.test(file) ? "tcl" : "text";
+export const languageOf = (file: string) => /\.(sv|v|svh|vh)$/.test(file) ? "sv" : /\.vhdl?$/.test(file) ? "vhdl" : /\.h$/.test(file) ? "c" : /\.xml$/.test(file) ? "xml" : /\.(qsf|sdc|xdc|pcf|lpf|ucf|cst|pdc)$/.test(file) ? "tcl" : "text";
 
 /** Source text as HTML with comments, strings, numbers and keywords marked. */
 export function highlight(text: string, language: string): string {

@@ -5,6 +5,8 @@ export * from './registers.js';
 export * from './testbench.js';
 export * from './constraints.js';
 export * from './probe.js';
+export * from './device.js';
+export * from './vendor.js';
 import { generateProbe } from './probe.js';
 import { probeEnabled, probeTopName } from '@openhdl/model';
 import {expandInterconnections} from './interconnect.js';

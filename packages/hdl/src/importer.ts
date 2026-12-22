@@ -189,10 +189,12 @@ export function reconcileImportedProject(current:ProjectModel, fresh:ProjectMode
   return fresh;
 }
 
+/** Lines of the preprocessor in a list, such as `ifdef around a port, are not part of an item. */
+const withoutDirectives=(text:string)=>text.replace(/^[ \t]*`(ifdef|ifndef|elsif|else|endif|include|define|undef|default_nettype)\b.*$/gm,'');
 function parseVerilogFile(file:HDLSourceFile&{language:HDL}) {
   const diagnostics:Diagnostic[]=[]; const units:RawUnit[]=[];
   const packages:Array<{name:string;language:HDL;source:string;file?:string;library?:string}>=[];
-  const masked=maskSource(file.content,'verilog');
+  const masked=maskSource(file.content,'verilog'); const code=maskSource(file.content,'verilog',true);
   for(const packageMatch of masked.matchAll(/\bpackage\s+([A-Za-z_$][\w$]*)\s*;/g)){
     const end=findKeyword(masked,'endpackage',packageMatch.index!+packageMatch[0].length);
     if(end>=0) packages.push({name:packageMatch[1],language:file.language,source:file.content.slice(packageMatch.index!,end+'endpackage'.length),file:file.path,library:file.library});
@@ -204,13 +206,13 @@ function parseVerilogFile(file:HDLSourceFile&{language:HDL}) {
     const headerEnd=findTopLevelSemicolon(masked,moduleRx.lastIndex,endKeyword);
     if(headerEnd<0){diagnostics.push(diagAt('error','SV_HEADER',`Cannot locate the end of the module header for ${name}.`,file.path,file.content,start));moduleRx.lastIndex=endKeyword+9;continue;}
     let cursor=moduleRx.lastIndex; cursor=skipWs(masked,cursor); let parameterText=''; let portText='';
-    if(masked[cursor]==='#'){cursor=skipWs(masked,cursor+1);if(masked[cursor]==='('){const close=findBalanced(masked,cursor);parameterText=file.content.slice(cursor+1,close);cursor=skipWs(masked,close+1);}}
-    if(masked[cursor]==='('){const close=findBalanced(masked,cursor);portText=file.content.slice(cursor+1,close);}
-    const bodyStart=headerEnd+1; const bodyEnd=endKeyword; const body=file.content.slice(bodyStart,bodyEnd); const bodyMasked=masked.slice(bodyStart,bodyEnd);
-    const generics=parseSvParameters(parameterText,file.path,start);
-    const ports=parseSvPorts(portText,body,file.path,start);
-    const signalParse=parseSvSignals(body,bodyMasked); const signals=signalParse.signals;
-    const rawInstances=parseSvInstances(body,bodyMasked,file.path,bodyStart,diagnostics);
+    if(masked[cursor]==='#'){cursor=skipWs(masked,cursor+1);if(masked[cursor]==='('){const close=findBalanced(masked,cursor);parameterText=code.slice(cursor+1,close);cursor=skipWs(masked,close+1);}}
+    if(masked[cursor]==='('){const close=findBalanced(masked,cursor);portText=code.slice(cursor+1,close);}
+    const bodyStart=headerEnd+1; const bodyEnd=endKeyword; const body=file.content.slice(bodyStart,bodyEnd); const bodyMasked=masked.slice(bodyStart,bodyEnd); const bodyCode=code.slice(bodyStart,bodyEnd);
+    const generics=parseSvParameters(withoutDirectives(parameterText),file.path,start);
+    const ports=parseSvPorts(withoutDirectives(portText),bodyCode,file.path,start);
+    const signalParse=parseSvSignals(bodyCode,bodyMasked); const signals=signalParse.signals;
+    const rawInstances=parseSvInstances(bodyCode,bodyMasked,file.path,bodyStart,diagnostics);
     const removalSpans=[...signalParse.portSpans,...rawInstances.map(instance=>({start:instance.anchor.start-bodyStart,end:instance.anchor.end-bodyStart}))];
     const behavior=removeSpans(body,removalSpans).trim();
     const language:fileof<HDL>=file.language==='verilog'?'verilog':'systemverilog';
@@ -321,7 +323,7 @@ function parseSvConnections(text:string):RawConnection[]{
 function parseVhdlFile(file:HDLSourceFile&{language:HDL}){
   const diagnostics:Diagnostic[]=[]; const units:RawUnit[]=[];
   const packages:Array<{name:string;language:HDL;source:string;file?:string;library?:string}>=[];
-  const masked=maskSource(file.content,'vhdl');
+  const masked=maskSource(file.content,'vhdl'); const code=maskSource(file.content,'vhdl',true);
   for(const match of masked.matchAll(/\bpackage\s+(?!body\b)([A-Za-z_]\w*)\s+is\b/gi)){
     const endRx=new RegExp(`\\bend\\s+(?:package\\s+)?${escapeRegExp(match[1])}?\\s*;`,'ig');endRx.lastIndex=match.index!+match[0].length;const end=endRx.exec(masked);if(end)packages.push({name:match[1],language:'vhdl',source:file.content.slice(match.index!,end.index+end[0].length),file:file.path,library:file.library??'work'});
   }
@@ -329,7 +331,7 @@ function parseVhdlFile(file:HDLSourceFile&{language:HDL}){
   const entities:Array<{name:string;start:number;end:number;ports:Port[];generics:Generic[]}>=[];
   for(let match=entityRx.exec(masked);match;match=entityRx.exec(masked)){
     const end=findVhdlUnitEnd(masked,'entity',match[1],entityRx.lastIndex);if(end<0){diagnostics.push(diagAt('error','VHDL_END_ENTITY',`Entity ${match[1]} has no matching end.`,file.path,file.content,match.index));continue;}
-    const declaration=file.content.slice(entityRx.lastIndex,end); const genericText=extractVhdlClause(declaration,'generic'); const portText=extractVhdlClause(declaration,'port');
+    const declaration=code.slice(entityRx.lastIndex,end); const genericText=extractVhdlClause(declaration,'generic'); const portText=extractVhdlClause(declaration,'port');
     entities.push({name:match[1],start:match.index,end,ports:parseVhdlPorts(portText?.text??'',file.path,(portText?.start??0)+entityRx.lastIndex),generics:parseVhdlGenerics(genericText?.text??'',file.path,(genericText?.start??0)+entityRx.lastIndex)});
     entityRx.lastIndex=end;
   }
@@ -356,8 +358,8 @@ function parseVhdlArchitectures(source:string,masked:string,file:string,diagnost
   for(let match=rx.exec(masked);match;match=rx.exec(masked)){
     const endRange=findVhdlUnitEndRange(masked,'architecture',match[1],rx.lastIndex);if(!endRange){diagnostics.push(diagAt('error','VHDL_END_ARCH',`Architecture ${match[1]} has no matching end.`,file,source,match.index));continue;}
     const begin=findVhdlTopBegin(masked,rx.lastIndex,endRange.start);if(begin<0){diagnostics.push(diagAt('warning','VHDL_BEGIN',`Architecture ${match[1]} has no top-level begin.`,file,source,match.index));continue;}
-    const rawDeclarations=source.slice(rx.lastIndex,begin); const signalParse=parseVhdlSignals(rawDeclarations); const declarations=rawDeclarations; const concurrentStart=begin+'begin'.length; const concurrent=source.slice(concurrentStart,endRange.start);
-    const instances=parseVhdlInstances(concurrent,maskSource(concurrent,'vhdl'),file,concurrentStart,diagnostics);
+    const rawDeclarations=source.slice(rx.lastIndex,begin); const signalParse=parseVhdlSignals(maskSource(rawDeclarations,'vhdl',true)); const declarations=rawDeclarations; const concurrentStart=begin+'begin'.length; const concurrent=source.slice(concurrentStart,endRange.start);
+    const instances=parseVhdlInstances(maskSource(concurrent,'vhdl',true),maskSource(concurrent,'vhdl'),file,concurrentStart,diagnostics);
     const behavior=removeSpans(concurrent,instances.map(instance=>({start:instance.anchor.start-concurrentStart,end:instance.anchor.end-concurrentStart})));
     out.push({name:match[1],entity:match[2],start:match.index,end:endRange.end,declarations,behavior,concurrentStart,instances,signals:signalParse.signals});rx.lastIndex=endRange.end;
   }
@@ -494,17 +496,19 @@ function simpleSignal(expression:string){const value=expression.trim();const mat
 function isConstant(value:string){return /^\s*(?:\d+'[sS]?[bBoOdDhH][0-9a-fA-F_xXzZ?]+|'[01xXzZ]|\d+|open|null)\s*$/.test(value);}
 function toDirection(value:string):Direction{return value.toLowerCase()==='input'?'input':value.toLowerCase()==='output'?'output':value.toLowerCase()==='in'?'input':value.toLowerCase()==='out'?'output':'inout';}
 
-function maskSource(source:string,language:'verilog'|'vhdl'){
+/** The source with comments, and unless told otherwise strings, replaced by spaces; every other character keeps its place. */
+function maskSource(source:string,language:'verilog'|'vhdl',keepStrings=false){
   const chars=[...source];let state:'code'|'line'|'block'|'string'='code';let quote='';
   for(let i=0;i<chars.length;i++){
     const c=chars[i],n=chars[i+1];
     if(state==='line'){if(c==='\n')state='code';else chars[i]=' ';continue;}
     if(state==='block'){if(c==='*'&&n==='/'){chars[i]=chars[i+1]=' ';i++;state='code';}else if(c!=='\n')chars[i]=' ';continue;}
+    if(state==='string'&&keepStrings){if(c==='\\'&&language==='verilog')i++;else if(c===quote)state='code';continue;}
     if(state==='string'){if(c==='\\'&&language==='verilog'){chars[i]=' ';if(n!=='\n')chars[i+1]=' ';i++;continue;}if(c===quote){chars[i]=' ';state='code';}else if(c!=='\n')chars[i]=' ';continue;}
     if(language==='vhdl'&&c==='-'&&n==='-'){chars[i]=chars[i+1]=' ';i++;state='line';continue;}
     if(language==='verilog'&&c==='/'&&n==='/'){chars[i]=chars[i+1]=' ';i++;state='line';continue;}
     if(language==='verilog'&&c==='/'&&n==='*'){chars[i]=chars[i+1]=' ';i++;state='block';continue;}
-    if(c==='"'){quote=c;chars[i]=' ';state='string';continue;}
+    if(c==='"'){quote=c;if(!keepStrings)chars[i]=' ';state='string';continue;}
   }
   return chars.join('');
 }

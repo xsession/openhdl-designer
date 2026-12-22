@@ -3,17 +3,19 @@ import {
   Background, Controls, Handle, MiniMap, Panel as FlowPanel, Position, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps, type NodeTypes,
 } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type DragEvent, type MouseEvent as Press } from "react";
 import {
   createId, findBus, modesCompatible, resolveInterface,
   type BusInterface, type Instance, type InterfaceMode, type ModuleModel, type NetEndpoint, type Port, type ProjectModel,
 } from "@openhdl/model";
+import { copyItem, openMenu } from "../lib/contextMenu";
 import { Icon, ToolButton } from "./ui";
 
 export type DesignSelection = { kind: "instance" | "interconnection" | "net" | "interface"; id: string } | undefined;
 type Props = {
   project: ProjectModel; module: ModuleModel; update: (module: ModuleModel) => void;
   selection: DesignSelection; onSelect: (selection: DesignSelection) => void; onOpenModule: (name: string) => void; onStatus: (text: string) => void;
+  onProperties: () => void; place?: { name: string; n: number }; onPlaced: () => void;
 };
 type Row = { key: string; handle: string; label: string; kind: "bus" | "port"; mode?: InterfaceMode; busName?: string; connected: boolean; side: "left" | "right" };
 type ComponentData = { name: string; module: string; vlnv?: string; kind: string; missing: boolean; hierarchical: boolean; rows: Row[] };
@@ -70,7 +72,7 @@ function LaneNode({ data }: NodeProps<Node<LaneData, "lane">>) {
 const nodeTypes: NodeTypes = { component: ComponentNode, end: EndNode, lane: LaneNode };
 const ROW = 24, HEAD = 46, COMPONENT_WIDTH = 250;
 
-function Canvas({ project, module, update, selection, onSelect, onOpenModule, onStatus }: Props) {
+function Canvas({ project, module, update, selection, onSelect, onOpenModule, onStatus, onProperties, place, onPlaced }: Props) {
   const flow = useReactFlow();
   const [allPorts, setAllPorts] = useState(false);
   const [toAdd, setToAdd] = useState("");
@@ -168,6 +170,8 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
     onStatus(`Added ${instanceName}`);
   }, [project, module, update, onSelect, onStatus]);
 
+  useEffect(() => { if (place) { addInstance(place.name); onPlaced(); } }, [place]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const connect = (c: Connection) => {
     if (!c.source || !c.target || !c.sourceHandle || !c.targetHandle) return;
     const busA = c.sourceHandle.startsWith("if:"), busB = c.targetHandle.startsWith("if:");
@@ -249,6 +253,76 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
     setTimeout(() => flow.fitView({ padding: 0.12, duration: 300 }), 50);
   };
 
+  const chosen = (kind: "node" | "edge", id: string) => {
+    // on one of several selected things the menu is for all of them
+    const picked = { nodes: nodes.filter((n) => n.selected && n.type === "component"), edges: edges.filter((e) => e.selected) };
+    if (picked.nodes.length + picked.edges.length > 1 && (kind === "node" ? picked.nodes : picked.edges).some((x) => x.id === id)) return picked;
+    return kind === "node" ? { nodes: nodes.filter((n) => n.id === id), edges: [] } : { nodes: [], edges: edges.filter((e) => e.id === id) };
+  };
+  const wiresOf = (ids: Set<string>) => edges.filter((e) => ids.has(e.source) || ids.has(e.target));
+
+  const nodeMenu = (event: Press, node: Node) => {
+    if (node.type === "lane") return sheetMenu(event);
+    if (node.type === "end") {
+      onSelect({ kind: "interface", id: node.id });
+      const own = wiresOf(new Set([node.id]));
+      return openMenu(event, [(node.data as EndData).label, copyItem("Copy name", (node.data as EndData).label), { label: `Disconnect (${own.length})`, off: !own.length, run: () => remove({ nodes: [], edges: own }) }]);
+    }
+    const instance = module.instances.find((i) => i.id === node.id);
+    if (!instance) return;
+    const picked = chosen("node", node.id), ids = new Set(picked.nodes.map((n) => n.id)), several = ids.size > 1 ? ` (${ids.size})` : "", own = wiresOf(ids);
+    if (!several) onSelect({ kind: "instance", id: instance.id });
+    openMenu(event, [
+      several ? `${ids.size} instances` : `${instance.name} : ${instance.module}`,
+      { label: "Properties", off: !!several, run: onProperties },
+      { label: "Open the component", keys: "double click", off: !!several || !moduleOf(project, instance), run: () => onOpenModule(instance.module) },
+      { label: `Duplicate${several}`, run: () => {
+        const names = new Set(module.instances.map((i) => i.name));
+        const copies = module.instances.filter((i) => ids.has(i.id)).map((i) => {
+          let name = i.name; for (let n = 1; names.has(name); n++) name = `${i.name.replace(/_\d+$/, "")}_${n}`;
+          names.add(name);
+          return { ...structuredClone(i), id: createId(), name, position: { x: i.position.x + 40, y: i.position.y + 40 }, ports: i.ports.map((p) => ({ ...p, id: createId() })), connections: {} };
+        });
+        update({ ...module, instances: [...module.instances, ...copies] });
+        onSelect({ kind: "instance", id: copies[0].id });
+        onStatus(`Added ${copies.map((c) => c.name).join(", ")}; not connected yet`);
+      } },
+      copyItem("Copy name", module.instances.filter((i) => ids.has(i.id)).map((i) => i.name).join("\n")),
+      null,
+      { label: `Disconnect everything (${own.length})`, off: !own.length, run: () => remove({ nodes: [], edges: own }) },
+      { label: `Delete${several}`, keys: "Delete", danger: true, run: () => remove({ nodes: picked.nodes, edges: picked.edges }) },
+    ]);
+  };
+
+  const edgeMenu = (event: Press, edge: Edge) => {
+    const bus = edge.id.startsWith("ic:"), id = bus ? edge.id.slice(3) : edge.id.split(":")[1];
+    const picked = chosen("edge", edge.id), several = picked.edges.length > 1 ? ` (${picked.edges.length})` : "";
+    if (!several) onSelect(bus ? { kind: "interconnection", id } : { kind: "net", id });
+    const net = bus ? undefined : module.nets.find((n) => n.id === id);
+    const name = bus ? module.interconnections?.find((c) => c.id === id)?.name : net?.name;
+    openMenu(event, [
+      several ? `${picked.edges.length} connections` : name ?? "",
+      { label: "Properties", off: !!several, run: onProperties },
+      copyItem("Copy name", name ?? ""),
+      null,
+      ...(net && net.to.length > 1 && !several ? [{ label: `Delete the whole net (${net.to.length} ends)`, danger: true, run: () => remove({ nodes: [], edges: edges.filter((e) => e.id.startsWith(`net:${id}:`)) }) }] : []),
+      { label: net && net.to.length > 1 && !several ? "Delete this branch" : `Delete${several}`, keys: "Delete", danger: true, run: () => remove(picked) },
+    ]);
+  };
+
+  const sheetMenu = (event: Press | MouseEvent) => {
+    const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    openMenu(event, [
+      module.name,
+      { label: "Arrange by data flow", off: !module.instances.length, run: layout },
+      { label: allPorts ? "Show only ad hoc ports" : "Show all ports", run: () => setAllPorts((v) => !v) },
+      { label: "Fit the drawing", run: () => void flow.fitView({ padding: 0.12, duration: 300 }) },
+      null,
+      "Place here",
+      ...candidates.map((m) => ({ label: m.name, run: () => addInstance(m.name, { x: Math.round(at.x / 10) * 10, y: Math.round(at.y / 10) * 10 }) })),
+    ]);
+  };
+
   const onDrop = (event: DragEvent) => {
     const name = event.dataTransfer.getData("application/openhdl-module");
     if (!name) return;
@@ -264,6 +338,8 @@ function Canvas({ project, module, update, selection, onSelect, onOpenModule, on
       onNodeClick={(_, node) => onSelect(node.type === "component" ? { kind: "instance", id: node.id } : node.type === "end" ? { kind: "interface", id: node.id } : undefined)}
       onEdgeClick={(_, edge) => onSelect(edge.id.startsWith("ic:") ? { kind: "interconnection", id: edge.id.slice(3) } : { kind: "net", id: edge.id.split(":")[1] })}
       onPaneClick={() => onSelect(undefined)}
+      onNodeContextMenu={nodeMenu} onEdgeContextMenu={edgeMenu} onPaneContextMenu={sheetMenu}
+      onSelectionContextMenu={(event, picked) => picked[0] && nodeMenu(event, picked[0])}
       onNodeDoubleClick={(_, node) => { if (node.type === "component") onOpenModule((node.data as ComponentData).module); }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("application/openhdl-module")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }} onDrop={onDrop}
     >

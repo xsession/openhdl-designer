@@ -3,8 +3,9 @@ export * from './stdBuses.js';
 export * from './checks.js';
 export * from './demo.js';
 export * from './debug.js';
+export * from './xml.js';
 import type { DebugSetup } from './debug.js';
-import type {BusDefinition,BusInterface,MemoryMap,AddressSpace,Interconnection,FileSet,DesignColumn,Vlnv,Constraints,SimulationSetup} from './component.js';
+import type {BusDefinition,BusInterface,MemoryMap,AddressSpace,Interconnection,FileSet,DesignColumn,Vlnv,Constraints,SimulationSetup,VendorOrigin} from './component.js';
 export type HDL = 'vhdl' | 'verilog' | 'systemverilog';
 export type Direction = 'input' | 'output' | 'inout';
 export type ModuleKind = 'block' | 'fsm' | 'truth-table' | 'text' | 'blackbox';
@@ -39,7 +40,7 @@ export interface ImportedSource {
 export interface ModuleModel { schemaVersion: 2; id: string; name: string; library?: string; language: HDL; kind: ModuleKind; description?: string; generics?: Generic[]; ports: Port[]; instances: Instance[]; nets: Net[]; fsms?: StateMachine[]; truthTables?: TruthTable[]; textBlocks?: TextBlock[]; declarations?: string[]; sourceFiles?: string[]; position?: Point; anchor?: SourceAnchor; source?: ImportedSource; external?: boolean; vlnv?: Vlnv; busInterfaces?: BusInterface[]; memoryMaps?: MemoryMap[]; addressSpaces?: AddressSpace[]; interconnections?: Interconnection[]; fileSets?: FileSet[]; columns?: DesignColumn[]; author?: string }
 export interface ToolchainConfig { command: string; args: string[]; cwd?: string; env?: Record<string,string>; kind?: 'lint'|'simulate'|'synthesize'|'program'|'custom' }
 export interface ProjectSettings { outputDirectory?: string; timescale?: string; defaultLanguage?: HDL; autoSave?: boolean; preserveGeneratedRegions?: boolean }
-export interface SourceFileSnapshot { path: string; language: HDL; hash: string; size: number; content?: string; library?: string; generated?: boolean }
+export interface SourceFileSnapshot { path: string; language: HDL; hash: string; size: number; content?: string; library?: string; generated?: boolean; simulation?: boolean }
 export interface ProjectImportInfo {
   importedAt: string;
   importerVersion: string;
@@ -51,7 +52,7 @@ export interface ProjectImportInfo {
   selectedTop?: string;
   embeddedSources: boolean;
 }
-export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string;file?:string;library?:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number; importInfo?: ProjectImportInfo; busDefinitions?: BusDefinition[]; constraints?: Constraints; simulation?: SimulationSetup ; debug?: DebugSetup }
+export interface ProjectModel { schemaVersion: 2; name: string; top: string; modules: ModuleModel[]; libraries?: Record<string,string[]>; packages?: Array<{name:string;language:HDL;source:string;file?:string;library?:string}>; toolchains?: Record<string,ToolchainConfig>; settings?: ProjectSettings; revision?: number; importInfo?: ProjectImportInfo; busDefinitions?: BusDefinition[]; constraints?: Constraints; simulation?: SimulationSetup; vendor?: VendorOrigin; debug?: DebugSetup }
 export interface Diagnostic { severity: 'error'|'warning'|'info'; code: string; message: string; moduleId?: string; objectId?: string; file?: string; line?: number; column?: number; detail?: string }
 
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;

@@ -116,7 +116,7 @@ export function PinPlanner({ project, setProject, onStatus }: Props) {
   const free = devicePins.filter((p) => !assigned.has(p.name.toUpperCase()));
   const setClock = (i: number, patch: Partial<ClockConstraint>) => set({ clocks: constraints.clocks.map((c, k) => (k === i ? { ...c, ...patch } : c)) });
   const importFile = async () => {
-    const [file] = await pickFiles(".qsf,.xdc,.pcf,.lpf,.ucf,.sdc", false);
+    const [file] = await pickFiles(".qsf,.xdc,.pcf,.lpf,.ucf,.sdc,.cst,.pdc", false);
     if (!file) return;
     const read = parsePinFile(file.content);
     set({ pins: [...constraints.pins.filter((p) => !read.pins.some((r) => r.port === p.port)), ...read.pins], clocks: read.clocks.length ? read.clocks : constraints.clocks, device: read.device ? { ...device, ...read.device, package: device.package } : constraints.device });

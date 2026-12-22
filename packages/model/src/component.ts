@@ -79,8 +79,13 @@ export interface PinAssignment {
   comment?: string;
 }
 export interface ClockConstraint { name: string; port: string; periodNs: number; dutyPercent?: number }
-export interface DeviceRef { family: string; part: string; package: string; speed?: string }
-export interface Constraints { device?: DeviceRef; pins: PinAssignment[]; clocks: ClockConstraint[] }
+export interface DeviceRef { family: string; part: string; package: string; speed?: string; grade?: string }   // grade: temperature or option letters of the order code
+export interface Constraints {
+  device?: DeviceRef; pins: PinAssignment[]; clocks: ClockConstraint[];
+  other?: Array<{ format: string; file?: string; lines: string[] }>;   // constraints kept as they were written; go back only into the same format
+}
+/** Where a project came from when it was read from a vendor's tool. */
+export interface VendorOrigin { tool: string; file: string; left: string[] }
 
 export interface Stimulus { timeNs: number; signal: string; value: string }
 export interface SimulationSetup {

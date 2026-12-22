@@ -4,7 +4,7 @@ import staticPlugin from '@fastify/static';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
-import {analyzeProject, generate, generateProject, importHDLProject, parseModule, type HDLSourceFile, type ImportOptions} from '@openhdl/hdl';
+import {analyzeProject, generate, generateProject, importHDLProject, importVendorProject, exportVendorProject, parseModule, type HDLSourceFile, type ImportOptions} from '@openhdl/hdl';
 import {migrateProject, type ProjectModel} from '@openhdl/model';
 import {detectSuite,suiteEnvironment,OSS_TOOLS} from './ossCadSuite.js';
 import {simulate,synthesize} from './flows.js';
@@ -29,6 +29,8 @@ app.post('/api/hdl/parse',async(req)=>parseModule(String((req.body as any).sourc
 app.post('/api/hdl/import-project',async(req)=>{const b=req.body as any;return importHDLProject(normalizeVirtualFiles(b.files),normalizeImportOptions(b.options,b.currentProject));});
 app.post('/api/hdl/reimport-project',async(req)=>{const b=req.body as any;return importHDLProject(normalizeVirtualFiles(b.files),normalizeImportOptions(b.options,b.project));});
 app.post('/api/hdl/import-directory',async(req)=>{const b=req.body as any;const directory=safeImport(String(b.path??'.'));const files=await scanHDLDirectory(directory,b.options?.exclude??[]);return importHDLProject(files,normalizeImportOptions({...b.options,roots:[directory]},b.currentProject));});
+app.post('/api/vendor/import',async(req,reply)=>{const b=req.body as any;try{return importVendorProject(normalizeVirtualFiles(b.files),b.path?String(b.path):undefined)}catch(e){return reply.code(400).send({error:(e as Error).message})}});
+app.post('/api/vendor/export',async(req,reply)=>{const b=req.body as any;try{return exportVendorProject(migrateProject(b.project),b.tool,b.device)}catch(e){return reply.code(400).send({error:(e as Error).message})}});
 app.get('/api/hdl/import-capabilities',async()=>({languages:['vhdl','verilog','systemverilog'],extensions:['.vhd','.vhdl','.v','.vh','.sv','.svh'],embeddedParser:'openhdl-structural',externalValidation:(await detectSuite()).tools.filter(tool=>tool.available&&['ghdl','surelog','slang','verilator','iverilog','yosys'].includes(tool.name)).map(tool=>({name:tool.name,path:tool.path,version:tool.version}))}));
 app.post('/api/analyze',async(req)=>({diagnostics:analyzeProject(migrateProject((req.body as any).project))}));
 app.post('/api/project/save',async(req)=>{const b=req.body as any;const project=migrateProject(b.project);project.revision=(project.revision??0)+1;const target=safe(jsonFile(b.path??`${project.name}/project`));await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,JSON.stringify(project,null,2));return{ok:true,path:path.relative(root,target),revision:project.revision}});

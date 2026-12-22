@@ -83,7 +83,7 @@ export function series7(project: ProjectModel): ReturnType<NonNullable<FamilyFlo
   if (!home) return 'Artix-7 and Spartan-7 images need the openXC7 package: set OPENXC7 to its folder.';
   const [, die, grade] = device.part.toLowerCase().match(/^(xc7[as]\d+t?)(-\d\w*)?$/) ?? [];
   if (!die) return `${device.part} is not an Artix-7 or Spartan-7 part name such as xc7a100t.`;
-  const name = `${die}${device.package.toLowerCase()}${(grade ?? '-2').toUpperCase()}`, family = die.startsWith('xc7a') ? 'artix7' : 'spartan7';
+  const name = `${die}${device.package.toLowerCase()}${(grade ?? (device.speed ? `-${device.speed}` : '-2')).toUpperCase()}`, family = die.startsWith('xc7a') ? 'artix7' : 'spartan7';
   const root = (process.env.XRAY_DB ?? '').split(path.delimiter).filter(Boolean).map(r => path.join(r, family)).find(r => existsSync(path.join(r, name, 'part.yaml')));
   if (!root) return `${name} was not found: set XRAY_DB to a Project X-Ray database that has it.`;
   const open = (project.constraints?.pins ?? []).filter(p => !p.location).map(p => p.port);

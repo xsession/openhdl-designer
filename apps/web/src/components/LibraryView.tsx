@@ -1,5 +1,5 @@
 // The library: components by vendor, library, name and version; bus definitions; the design hierarchy.
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useState, type MouseEvent, type ReactElement } from "react";
 import { allBuses, createId, getTopModule, vlnvKey, type BusDefinition, type LogicalPort, type ModuleModel, type ProjectModel, type Vlnv } from "@openhdl/model";
 import { exportLibrary, importDocuments, vlnvOf } from "@openhdl/ipxact";
 import { download, pickFiles } from "../lib/files";
@@ -8,12 +8,12 @@ import { Cell, Empty, Icon, Pick, RowDelete, ToolButton } from "./ui";
 const kindIcon = (m: ModuleModel) => (m.instances.length ? "design" : m.kind === "fsm" ? "fsm" : m.kind === "truth-table" ? "memory" : "component");
 
 /** The navigator in the left dock: the instance hierarchy and the library tree. Components can be dragged into a design. */
-export function LibraryTree({ project, selectedId, onSelect, mode }: { project: ProjectModel; selectedId?: string; onSelect: (id: string) => void; mode: "Hierarchy" | "Library" }) {
+export function LibraryTree({ project, selectedId, onSelect, mode, onMenu }: { project: ProjectModel; selectedId?: string; onSelect: (id: string) => void; mode: "Hierarchy" | "Library"; onMenu: (event: MouseEvent, module: ModuleModel) => void }) {
   const [filter, setFilter] = useState("");
   const match = (m: ModuleModel) => m.name.toLowerCase().includes(filter.trim().toLowerCase());
   const item = (m: ModuleModel, depth: number, label?: string, key?: string) => (
     <li key={key ?? m.id} className={m.id === selectedId ? "selected" : ""} style={{ paddingLeft: 8 + depth * 14 }} draggable
-      onDragStart={(e) => { e.dataTransfer.setData("application/openhdl-module", m.name); e.dataTransfer.effectAllowed = "copy"; }} onClick={() => onSelect(m.id)} title="Drag into a design to instantiate">
+      onDragStart={(e) => { e.dataTransfer.setData("application/openhdl-module", m.name); e.dataTransfer.effectAllowed = "copy"; }} onClick={() => onSelect(m.id)} onContextMenu={(e) => onMenu(e, m)} title="Drag into a design to instantiate">
       <Icon name={kindIcon(m)} size={14} /><span className="tree-label">{label ?? m.name}</span>
       <small>{m.id === project.top ? "top" : m.instances.length ? "design" : m.kind}</small>
     </li>
@@ -31,7 +31,7 @@ export function LibraryTree({ project, selectedId, onSelect, mode }: { project: 
     const loose = project.modules.filter((m) => m.id !== top?.id && !instantiated.has(m.name));
     if (loose.length) { rows.push(<li key="loose" className="tree-group">Not instantiated</li>); for (const m of loose) walk(m, 0, undefined, `loose-${m.id}`, new Set()); }
     return rows;
-  }, [project, selectedId]);
+  }, [project, selectedId, onMenu]);
   const groups = useMemo(() => {
     const out = new Map<string, Map<string, ModuleModel[]>>();
     for (const m of project.modules.filter(match)) {

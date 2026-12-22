@@ -1,11 +1,12 @@
 // The workbench: menu and tool bars, the workspace rail, the navigator, the editors and the message dock.
-import { useEffect, useMemo, useState } from "react";
-import { demoSoc, emptyProject, findModule, generatedFilesFolder, getTopModule, migrateProject, type Diagnostic, type ModuleModel, type ProjectModel } from "@openhdl/model";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { createId, demoSoc, emptyProject, findModule, generatedFilesFolder, getTopModule, migrateProject, type Diagnostic, type ModuleModel, type ProjectModel } from "@openhdl/model";
 import { analyzeProject, importHDLProject } from "@openhdl/hdl";
 import { api } from "../lib/api";
 import { newFsm, newTable } from "../lib/editorFactories";
 import { download, pickFiles } from "../lib/files";
 import { useHistory } from "../lib/history";
+import { copyItem, openMenu } from "../lib/contextMenu";
 import { BuildView } from "./BuildView";
 import { ComponentEditor } from "./ComponentEditor";
 import { DesignCanvas, type DesignSelection } from "./DesignCanvas";
@@ -18,6 +19,7 @@ import { PinPlanner } from "./PinPlanner";
 import { SimulationView } from "./SimulationView";
 import { DebugView, TargetSwitch } from "./DebugView";
 import { TruthEditor } from "./TruthEditor";
+import { VendorExportDialog, VendorImportDialog } from "./VendorDialog";
 import { Empty, Icon, Tabs, ToolButton } from "./ui";
 
 const workspaces = [
@@ -41,6 +43,7 @@ export default function OpenHdlDesignerApp() {
   const startDebugging = () => { setWorkspace("Debug"); setLaunchRequest((n) => n + 1); };
   const [designTab, setDesignTab] = useState<DesignTab>("Diagram");
   const [selection, setSelection] = useState<DesignSelection>();
+  const [place, setPlace] = useState<{ name: string; n: number }>();       // a component the navigator's menu puts into the open design
   const [status, setStatus] = useState("Ready");
   const [log, setLog] = useState<string[]>([]);
   const [toolMessages, setToolMessages] = useState<string[]>([]);
@@ -50,6 +53,7 @@ export default function OpenHdlDesignerApp() {
   const [bottomTab, setBottomTab] = useState<"Messages" | "Transcript">("Messages");
   const [panels, setPanels] = useState({ left: true, right: true, bottom: true });
   const [theme, setTheme] = useState(() => new URLSearchParams(location.search).get("theme") || localStorage.getItem("openhdl-theme") || "light");
+  const [vendor, setVendor] = useState<"import" | "export">();
   const [dialog, setDialog] = useState<Array<{ path: string; name: string; modified: string }>>();
   const [service, setService] = useState<"checking" | "online" | "offline">("checking");
 
@@ -117,11 +121,38 @@ export default function OpenHdlDesignerApp() {
     setSelectedModuleId(next.id); setWorkspace("Component");
   }
 
+  /** What the right mouse button offers on a component of the navigator. */
+  const moduleMenu = (event: MouseEvent, m: ModuleModel) => {
+    const show = (id: string, where: Workspace) => { setSelectedModuleId(id); setSelection(undefined); setWorkspace(where); };
+    const users = project.modules.filter((x) => x.instances.some((i) => i.module === m.name || i.module === m.id));
+    const unique = () => { let name = `${m.name}_copy`; for (let n = 2; project.modules.some((x) => x.name === name); n++) name = `${m.name}_copy${n}`; return name; };
+    openMenu(event, [
+      m.name,
+      { label: "Open the design", run: () => { setDesignTab("Diagram"); show(m.id, "Design"); } },
+      { label: "Ports and interfaces", run: () => show(m.id, "Component") },
+      { label: "Memory map", run: () => show(m.id, "Memory") },
+      { label: "Show its HDL", run: () => show(m.id, "HDL") },
+      null,
+      ...(module && module.id !== m.id ? [{ label: `Place in ${module.name}`, run: () => { setDesignTab("Diagram"); setWorkspace("Design"); setPlace((p) => ({ name: m.name, n: (p?.n ?? 0) + 1 })); } }] : []),
+      { label: "Make it the top", off: m.id === project.top, run: () => setProject((p) => ({ ...p, top: m.id })) },
+      { label: "Duplicate", run: () => {
+        const name = unique(), copy: ModuleModel = { ...structuredClone(m), id: createId(), name, ...(m.vlnv ? { vlnv: { ...m.vlnv, name } } : {}) };
+        setProject((p) => ({ ...p, modules: [...p.modules, copy] }));
+        show(copy.id, "Component");
+        say(`Copied ${m.name} to ${name}`);
+      } },
+      copyItem("Copy name", m.name),
+      null,
+      { label: "Delete component", danger: true, off: m.id === project.top || users.length > 0, title: m.id === project.top ? "It is the top of the project" : users.length ? `Used in ${users.map((x) => x.name).join(", ")}` : "Undo brings it back",
+        run: () => { setProject((p) => ({ ...p, modules: p.modules.filter((x) => x.id !== m.id) })); if (module?.id === m.id) setSelectedModuleId(project.top); say(`Deleted ${m.name}`); } },
+    ]);
+  };
+
   const menus: Menu[] = [
     { title: "File", items: [
       { label: "New project", run: () => replaceProject(emptyProject("untitled"), "untitled/project.ohdl.json") }, { label: "Open demonstration project", run: () => replaceProject(demoSoc(), "demo-soc/project.ohdl.json") },
       { label: "Open…", run: () => void browse() }, { label: "Save", run: () => void save(), key: "Ctrl+S" }, { label: "Download project file", run: () => download(`${project.name}.ohdl.json`, JSON.stringify(project, null, 2), "application/json") }, null,
-      { label: "Import HDL files…", run: () => void importHdl() }, { label: "Import or export IP-XACT…", run: () => setWorkspace("Library") }, { label: "Write generated files", run: () => void exportFiles() },
+      { label: "Import HDL files…", run: () => void importHdl() }, { label: "Import vendor project…", run: () => setVendor("import") }, { label: "Export for a vendor's tool…", run: () => setVendor("export") }, { label: "Import or export IP-XACT…", run: () => setWorkspace("Library") }, { label: "Write generated files", run: () => void exportFiles() },
     ] },
     { title: "Edit", items: [{ label: "Undo", run: history.undo, disabled: !history.canUndo, key: "Ctrl+Z" }, { label: "Redo", run: history.redo, disabled: !history.canRedo, key: "Ctrl+Shift+Z" }, null, { label: "New component", run: addModule },
       { label: "Make the open component the top", run: () => module && setProject((p) => ({ ...p, top: module.id })), disabled: !module || module.id === project.top }] },
@@ -183,7 +214,7 @@ export default function OpenHdlDesignerApp() {
         <aside className="dock dock-left">
           <header className="dock-title"><strong>Project navigator</strong><span className="dock-actions"><ToolButton icon="plus" label="New component" onClick={addModule} /></span></header>
           <Tabs small items={["Hierarchy", "Library"] as const} value={navMode} onChange={setNavMode} />
-          <div className="dock-scroll"><LibraryTree project={project} mode={navMode} selectedId={module?.id} onSelect={(id) => { setSelectedModuleId(id); setSelection(undefined); if (["Project", "Library", "Pins", "Simulation", "Build", "Debug"].includes(workspace)) setWorkspace("Component"); }} /></div>
+          <div className="dock-scroll"><LibraryTree project={project} mode={navMode} onMenu={moduleMenu} selectedId={module?.id} onSelect={(id) => { setSelectedModuleId(id); setSelection(undefined); if (["Project", "Library", "Pins", "Simulation", "Build", "Debug"].includes(workspace)) setWorkspace("Component"); }} /></div>
         </aside>
       )}
 
@@ -198,7 +229,8 @@ export default function OpenHdlDesignerApp() {
           {workspace === "Project" && <ProjectPage project={project} setProject={setProject} diagnostics={counts} path={projectPath} onOpen={(id) => { setSelectedModuleId(id); setWorkspace("Component"); }} />}
           {workspace === "Library" && <LibraryView project={project} setProject={setProject} onSelect={setSelectedModuleId} onStatus={say} onLog={appendLog} />}
           {workspace === "Component" && (module ? <div className="page-fill"><ComponentEditor project={project} module={module} update={updateModule} /></div> : <Empty>No component is open.</Empty>)}
-          {workspace === "Design" && module && designTab === "Diagram" && <DesignCanvas project={project} module={module} update={updateModule} selection={selection} onSelect={setSelection} onOpenModule={openModule} onStatus={setStatus} />}
+          {workspace === "Design" && module && designTab === "Diagram" && <DesignCanvas project={project} module={module} update={updateModule} selection={selection} onSelect={setSelection} onOpenModule={openModule} onStatus={setStatus} place={place} onPlaced={() => setPlace(undefined)}
+            onProperties={() => { setPanels((p) => ({ ...p, right: true })); setTimeout(() => document.querySelector<HTMLInputElement>(".dock-right input:not([readonly])")?.select(), 60); }} />}
           {workspace === "Design" && module && designTab === "State machine" && ((module.fsms ?? []).length ? <FsmEditor module={module} update={updateModule} />
             : <Empty>{module.name} has no state machine. <ToolButton icon="plus" text label="Add a state machine" onClick={() => updateModule({ ...module, fsms: [newFsm()], kind: module.instances.length ? module.kind : "fsm" })} /></Empty>)}
           {workspace === "Design" && module && designTab === "Truth table" && ((module.truthTables ?? []).length ? <TruthEditor module={module} update={updateModule} />
@@ -248,6 +280,11 @@ export default function OpenHdlDesignerApp() {
         <span>schema v{project.schemaVersion} · rev {project.revision ?? 0}</span>
       </footer>
 
+      {vendor === "import" && <VendorImportDialog onClose={() => setVendor(undefined)} onOpen={(next, notes) => {
+        replaceProject(next, `${next.name}/project.ohdl.json`); setVendor(undefined); say(`Imported ${next.name}: ${next.modules.filter((m) => !m.external).length} design units`);
+        for (const n of notes.slice(0, 50)) appendLog(`  ${n}`);
+      }} />}
+      {vendor === "export" && <VendorExportDialog project={project} onClose={() => setVendor(undefined)} onDone={say} />}
       {dialog && (
         <div className="modal" onClick={() => setDialog(undefined)}>
           <div className="modal-box" role="dialog" aria-label="Open project" onClick={(e) => e.stopPropagation()}>
