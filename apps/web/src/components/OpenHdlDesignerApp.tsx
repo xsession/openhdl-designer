@@ -51,6 +51,9 @@ export default function OpenHdlDesignerApp() {
   const [status, setStatus] = useState("Ready");
   const [log, setLog] = useState<string[]>([]);
   const [toolMessages, setToolMessages] = useState<string[]>([]);
+  const [linting, setLinting] = useState(false);
+  const [lintOnSave, setLintOnSave] = useState(() => localStorage.getItem("openhdl-lint-on-save") !== "0");
+  useEffect(() => { localStorage.setItem("openhdl-lint-on-save", lintOnSave ? "1" : "0"); }, [lintOnSave]);
   const [projectPath, setProjectPath] = useState(() => localStorage.getItem("openhdl-path") || `${project.name}/project.ohdl.json`);
   const [menu, setMenu] = useState<string>();
   const [navMode, setNavMode] = useState<"Hierarchy" | "Library">("Hierarchy");
@@ -114,7 +117,20 @@ export default function OpenHdlDesignerApp() {
       const result = await api<{ path: string; revision: number }>("/project/save", { method: "POST", body: JSON.stringify({ path: projectPath, project }) });
       setProject((p) => ({ ...p, revision: result.revision }));
       say(`Saved ${result.path}`);
+      if (lintOnSave) void lint();
     } catch (error) { say(`Save failed: ${String(error)}`); }
+  }
+  async function lint() {
+    if (linting) return;
+    setLinting(true);
+    try {
+      const result = await api<{ ok: boolean; messages: Array<{ severity: string; code: string; message: string; file?: string; line?: number }>; notes: string[] }>("/lint", { method: "POST", body: JSON.stringify({ project }) });
+      const lines = [...result.notes.map((n) => `Lint: ${n}`), ...result.messages.map((m) => `Lint ${m.severity} ${m.code}: ${m.file ? `${m.file}${m.line ? `:${m.line}` : ""}: ` : ""}${m.message}`)];
+      setToolMessages((old) => [...old.filter((m) => !m.startsWith("Lint")), ...lines]);
+      const errors = result.messages.filter((m) => m.severity === "error").length;
+      say(`Lint: ${errors} errors, ${result.messages.length - errors} warnings`);
+    } catch (error) { say(`Lint failed: ${String(error)}`); }
+    finally { setLinting(false); }
   }
   async function browse() { try { setDialog((await api<{ projects: Array<{ path: string; name: string; modified: string }> }>("/projects")).projects); } catch (error) { say(`The project list is not available: ${String(error)}`); } }
   async function open(path: string) {
@@ -290,6 +306,8 @@ export default function OpenHdlDesignerApp() {
               <button key={s} className={`count count-${s}${severities[s] ? "" : " off"}`} aria-pressed={severities[s]} title={`${severities[s] ? "Hide" : "Show"} the ${{ error: "errors", warning: "warnings", info: "notes" }[s]}`} onClick={() => setSeverities((v) => ({ ...v, [s]: !v[s] }))}>{counts[s]} {{ error: "errors", warning: "warnings", info: "notes" }[s]}</button>
             ))}
             <span className="grow" />
+            <button className="count" disabled={linting || service === "offline"} title="Check the generated sources with Verilator and GHDL: widths, latches, unused and undriven signals" onClick={() => { setBottomTab("Messages"); void lint(); }}>{linting ? "Checking…" : "Lint"}</button>
+            <button className={`count${lintOnSave ? "" : " off"}`} aria-pressed={lintOnSave} title="Lint every time the project is saved" onClick={() => setLintOnSave((v) => !v)}>on save</button>
             <ToolButton icon="close" label="Close the messages (Ctrl+J)" onClick={() => bottom.setOpen(false)} />
           </header>
           <div className="dock-scroll">

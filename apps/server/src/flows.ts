@@ -36,6 +36,44 @@ export async function writeTree(dir: string, files: Record<string, string>) {
 export const workName = (project: ProjectModel) => project.name.replace(/[^A-Za-z0-9_.-]/g, '_') || 'project';
 export const hdlSources = (files: Record<string, string>) => Object.keys(files).filter(f => /\.(sv|v)$/.test(f));
 
+export interface LintMessage { severity: 'error' | 'warning'; code: string; message: string; file?: string; line?: number }
+export interface LintResult { ok: boolean; messages: LintMessage[]; notes: string[]; stages: StageResult[] }
+
+/** Messages of Verilator (`%Warning-WIDTH: a.sv:3:5: text`) and GHDL (`a.vhd:3:5:warning: text`). */
+export function lintMessages(output: string): LintMessage[] {
+  const out: LintMessage[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const v = line.match(/^%(Error|Warning)(?:-([A-Z0-9_]+))?: (?:([^\s:]+):(\d+):(?:\d+:)? )?(.+)$/);
+    if (v && !/^Exiting due to|^\S+: Command failed/.test(v[5])) {
+      out.push({ severity: v[1] === 'Error' ? 'error' : 'warning', code: v[2] ?? 'SYNTAX', message: v[5].trim(), file: v[3], line: v[4] ? Number(v[4]) : undefined });
+      continue;
+    }
+    const g = line.match(/^([^\s:]+\.vhdl?):(\d+):\d+:\s*(?:(warning|error):)?\s*(.+)$/i);
+    if (g) out.push({ severity: g[3]?.toLowerCase() === 'warning' ? 'warning' : 'error', code: 'GHDL', message: g[4].trim(), file: g[1], line: Number(g[2]) });
+  }
+  return out;
+}
+
+/** Checks the generated sources without running them: Verilator for Verilog, GHDL's syntax check for VHDL. */
+export async function lint(project: ProjectModel, workRoot: string, timeoutMs = 60_000): Promise<LintResult> {
+  const dir = path.join(workRoot, workName(project), 'lint');
+  const files = generateProject(project);
+  await writeTree(dir, files);
+  const verilog = hdlSources(files), vhdl = Object.keys(files).filter(f => /\.vhdl?$/i.test(f));
+  const top = getTopModule(project);
+  const mixed = verilog.length > 0 && vhdl.length > 0;
+  const jobs: Array<Promise<StageResult>> = [];
+  // files are named after the project's units, and the generator leaves unused outputs open by name; a mixed design has units Verilator cannot see
+  if (verilog.length) jobs.push(run('verilog', 'verilator', ['--lint-only', '--timing', '-Wall', '-Wno-fatal', '-Wno-DECLFILENAME', '-Wno-PINCONNECTEMPTY', ...(mixed ? ['--bbox-unsup', '-Wno-MODMISSING'] : top ? ['--top-module', top.name] : []), ...verilog], dir, timeoutMs));
+  if (vhdl.length) jobs.push(run('vhdl', 'ghdl', ['-s', '--std=08', ...vhdl], dir, timeoutMs));
+  const stages = await Promise.all(jobs);
+  const messages = stages.flatMap(stage => lintMessages(stage.output));
+  const notes: string[] = [];
+  for (const stage of stages) if (!stage.ok && !lintMessages(stage.output).some(m => m.severity === 'error')) notes.push(`${stage.command.split(' ')[0]} did not run: ${stage.output.trim().split('\n')[0] || `exit code ${stage.exitCode}`}`);
+  if (vhdl.length) notes.push('VHDL is checked for syntax only.');
+  return { ok: !notes.some(n => /did not run/.test(n)) && !messages.some(m => m.severity === 'error'), messages, notes, stages };
+}
+
 export interface SimulationResult { ok: boolean; stages: StageResult[]; vcd?: string; vcdTruncated?: boolean; directory: string; testbench: string }
 
 export async function simulate(project: ProjectModel, workRoot: string, timeoutMs = 120_000): Promise<SimulationResult> {
