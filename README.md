@@ -43,6 +43,18 @@ Also:
 It is a clean-room work: the workflow follows IP-XACT tools and FPGA vendor suites, but no code, asset or file of
 theirs is used. See [`docs/FEATURE_MATRIX.md`](docs/FEATURE_MATRIX.md) for what is and is not covered.
 
+## Documentation
+
+| Page | Content |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Install, start, and a first walk through the demonstration project |
+| [User guide](docs/user-guide.md) | The screen, the ten workspaces, menus and keys |
+| [Reference](docs/reference.md) | Commands, settings, the project file, generated files, the HTTP API |
+| [Troubleshooting](docs/troubleshooting.md) | The messages you may meet and what to do |
+| [OSS CAD Suite](docs/OSS_CAD_SUITE.md) | Installing and finding the open FPGA tools |
+| [Feature matrix](docs/FEATURE_MATRIX.md) | What is covered, and the limits |
+| [Architecture](docs/ARCHITECTURE.md) | The packages and how they fit together |
+
 ## Run locally
 
 ```bash
@@ -169,7 +181,7 @@ Only commands present in `OPENHDL_ALLOWED_TOOLS` may be executed by the local se
 ## VS Code extension
 
 ```bash
-pnpm --filter @openhdl/vscode package
+pnpm vscode:package
 ```
 
 The extension provides:
