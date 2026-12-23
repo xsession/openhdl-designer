@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { getTopModule, type ProjectModel } from "@openhdl/model";
 import { api } from "../lib/api";
+import { CrossingsView } from "./CrossingsView";
 import { NetlistView, type YNetlist } from "./NetlistView";
 import { Empty, Icon, Tabs, ToolButton } from "./ui";
 import { usePane } from "../lib/panes";
@@ -23,7 +24,7 @@ function toLoader(project: ProjectModel, file: string) {
   const part = /^x[ca]\d/i.test(device?.part ?? "") && device?.package ? `${device.part}${device.package}`.toLowerCase() : undefined;
   window.parent.postMessage({ type: "embeddyn:link", link: { ws: "loader", file, ...(board ? { board } : part ? { part } : {}) } }, "*");
 }
-type View = "Flow summary" | "Resource usage" | "Netlist viewer" | "Messages" | "Toolchain";
+type View = "Flow summary" | "Resource usage" | "Clock crossings" | "Netlist viewer" | "Messages" | "Toolchain";
 
 export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
   const top = getTopModule(project);
@@ -82,7 +83,7 @@ export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
       </aside>}
       {side.bar}
       <div className="build-main">
-        <Tabs items={["Flow summary", "Resource usage", "Netlist viewer", "Messages", "Toolchain"] as const} value={view} onChange={setView} />
+        <Tabs items={["Flow summary", "Resource usage", "Clock crossings", "Netlist viewer", "Messages", "Toolchain"] as const} value={view} onChange={setView} />
         <div className="build-body">
           {view === "Flow summary" && (
             <>{framed && result?.ok && result.bitstream && <p><button className="tool-button text" title="Choose this programming file in the FPGA loader; nothing is programmed yet" onClick={() => toLoader(project, result.bitstream!)}><span>Open in the FPGA loader</span></button></p>}
@@ -92,6 +93,7 @@ export function BuildView({ project, onStatus, onLog, onProblems }: Props) {
             <table className="grid"><thead><tr><th>Cell type</th><th>Count</th><th className="bar-col">Share</th></tr></thead>
               <tbody>{cells.map(([name, count]) => <tr key={name}><td className="mono">{name}</td><td>{count}</td><td className="bar-col"><div className="bar"><i style={{ width: `${(count / largest) * 100}%` }} /></div></td></tr>)}</tbody></table>
           ) : <Empty>No synthesis results yet.</Empty>)}
+          {view === "Clock crossings" && <CrossingsView project={project} onStatus={onStatus} />}
           {view === "Netlist viewer" && <NetlistView netlist={result?.netlist} top={top?.name} />}
           {view === "Messages" && <pre className="transcript">{result ? result.stages.map((s) => `# ${taskNames[s.stage] ?? s.stage}${s.skipped ? `: ${s.skipped}` : ` (${s.ok ? "ok" : `exit ${s.exitCode ?? "killed"}`})\n# ${s.command}\n${s.output}`}`).join("\n\n") : "# Nothing has been compiled yet."}</pre>}
           {view === "Toolchain" && (tools ? (

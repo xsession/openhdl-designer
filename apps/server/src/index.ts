@@ -8,8 +8,9 @@ import {analyzeProject, generate, generateProject, importHDLProject, importVendo
 import {migrateProject, type ProjectModel} from '@openhdl/model';
 import {detectSuite,suiteEnvironment,OSS_TOOLS} from './ossCadSuite.js';
 import {lint,simulate,synthesize} from './flows.js';
+import {clockCrossings} from './crossings.js';
 import {listTargets,startDebug,stepDebug,forceDebug,spiDebug,waveDebug,stopDebug,stopAllDebug} from './debug.js';
-import {listDevices,devicePins} from './devices.js';
+import {pinConfigurator} from './pinConfigurator.js';
 import {exportLibrary,importDocuments} from '@openhdl/ipxact';
 
 const app=Fastify({logger:process.env.OPENHDL_LOG!=='0',bodyLimit:Number(process.env.OPENHDL_BODY_LIMIT??100*1024*1024)});
@@ -40,6 +41,7 @@ app.delete('/api/project/*',async(req)=>{await fs.rm(safe((req.params as any)['*
 app.post('/api/export',async(req)=>{const b=req.body as any;const project=migrateProject(b.project);const dir=safe(b.directory??`${project.name}/generated`);await fs.mkdir(dir,{recursive:true});const files:Record<string,string>={...generateProject(project)};if(b.ipxact!==false)for(const [name,xml] of Object.entries(exportLibrary(project)))files[`ipxact/${name}`]=xml;for(const [name,source] of Object.entries(files)){const target=safe(path.join(path.relative(root,dir),name));await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,source)}return{ok:true,directory:path.relative(root,dir),files:Object.keys(files)}});
 const workRoot=path.join(root,'.work');
 app.post('/api/lint',async(req)=>lint(migrateProject((req.body as any).project),workRoot));
+app.post('/api/crossings',async(req)=>clockCrossings(migrateProject((req.body as any).project),workRoot));
 app.post('/api/sim/run',async(req)=>{const b=req.body as any;return simulate(migrateProject(b.project),workRoot,Number(b.timeoutMs??120000))});
 app.post('/api/synth/run',async(req)=>{const b=req.body as any;return synthesize(migrateProject(b.project),workRoot,{placeAndRoute:b.placeAndRoute!==false,timeoutMs:Number(b.timeoutMs??300000)})});
 app.get('/api/debug/targets',async()=>listTargets());
@@ -49,8 +51,9 @@ app.post('/api/debug/force',async(req,reply)=>{const b=req.body as any;try{retur
 app.post('/api/debug/spi',async(req,reply)=>{const b=req.body as any;try{return await spiDebug(String(b.id),{sclk:String(b.sclk),mosi:String(b.mosi),miso:String(b.miso),cs:b.cs?String(b.cs):undefined,mode:Number(b.mode??0),bits:Number(b.bits??16),word:Number(b.word??0)>>>0,halfNs:Number(b.halfNs??500)})}catch(e){return reply.code(409).send({error:(e as Error).message})}});
 app.post('/api/debug/wave',async(req,reply)=>{try{return await waveDebug(String((req.body as any).id))}catch(e){return reply.code(409).send({error:(e as Error).message})}});
 app.post('/api/debug/stop',async(req)=>stopDebug(String((req.body as any).id)));
-app.get('/api/devices',async()=>({families:await listDevices()}));
-app.get('/api/devices/pins',async(req,reply)=>{const q=req.query as any;try{return{pins:await devicePins(String(q.family??''),String(q.part??''),String(q.package??''))}}catch(e){return reply.code(404).send({error:(e as Error).message})}});
+const pins=await pinConfigurator();
+app.get('/api/pin-configurator',async()=>({available:!!pins.web,looked:pins.looked}));
+if(pins.web)await app.register(staticPlugin,{root:pins.web,prefix:'/api/pin-configurator/',decorateReply:false});
 app.post('/api/ipxact/export',async(req)=>({files:exportLibrary(migrateProject((req.body as any).project))}));
 app.post('/api/ipxact/import',async(req)=>{const b=req.body as any;return importDocuments(migrateProject(b.project),normalizeVirtualFiles(b.files).map(f=>({path:f.path,content:f.content})))});
 app.post('/api/tool/run',async(req,reply)=>{const b=req.body as any;const project=migrateProject(b.project);const cfg=project.toolchains?.[b.name];if(!cfg)return reply.code(404).send({error:`Unknown toolchain ${b.name}`});if(!allowed(cfg.command))return reply.code(403).send({error:`Command is not allowed: ${cfg.command}`});return await runTool(cfg.command,cfg.args??[],safe(cfg.cwd??'.'),cfg.env??{},Number(b.timeoutMs??120000))});

@@ -281,7 +281,7 @@ export default function OpenHdlDesignerApp() {
           {workspace === "Design" && module && designTab === "Truth table" && ((module.truthTables ?? []).length ? <TruthEditor module={module} update={updateModule} />
             : <Empty>{module.name} has no truth table. <ToolButton icon="plus" text label="Add a truth table" onClick={() => updateModule({ ...module, truthTables: [newTable()] })} /></Empty>)}
           {workspace === "Memory" && module && <MemoryDesigner project={project} module={module} />}
-          {workspace === "Pins" && <PinPlanner project={project} setProject={setProject} onStatus={setStatus} />}
+          {workspace === "Pins" && <PinPlanner project={project} setProject={setProject} onStatus={setStatus} theme={theme} />}
           {workspace === "HDL" && <HdlView project={project} module={module} onExport={() => void exportFiles()} />}
           {workspace === "Simulation" && <SimulationView project={project} setProject={setProject} onStatus={setStatus} onLog={appendLog} />}
           {workspace === "Debug" && <DebugView project={project} setProject={setProject} onStatus={setStatus} onLog={appendLog} launchRequest={launchRequest} onLaunchHandled={() => setLaunchRequest(0)} />}

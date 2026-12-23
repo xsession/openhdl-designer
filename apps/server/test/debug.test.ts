@@ -6,7 +6,6 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { demoSoc, guessSpiPins, migrateProject } from '@openhdl/model';
 import { parseVcd } from '@openhdl/wave';
 import { forceDebug, loaderArguments, spiDebug, startDebug, stepDebug, stopDebug, waveDebug, type DebugState } from '../src/debug';
-import { devicePins, listDevices } from '../src/devices';
 import { series7 } from '../src/flows';
 
 const suite = process.env.OSS_CAD_SUITE_ROOT;
@@ -95,26 +94,6 @@ describe('debug sessions', () => {
     }
     return project;
   };
-  it('knows the Spartan-6 devices and their package pins', async () => {
-    const family = (await listDevices()).find(f => f.family === 'Spartan-6')!;
-    expect(family.parts.find(p => p.part === 'xc6slx9')!.packages).toContain('TQG144');
-    const pins = await devicePins('Spartan-6', 'xc6slx9', 'TQG144');
-    expect(pins).toHaveLength(102);
-    expect(pins[0]).toMatchObject({ name: 'P1', bank: '3', function: 'IOB_W62_0' });
-    const used = bridge().constraints!.pins.map(p => p.location);
-    expect(used.every(location => pins.some(pin => pin.name === location))).toBe(true);
-    await expect(devicePins('Spartan-6', 'xc6slx9', 'BGA1')).rejects.toThrow(/no package/);
-  });
-  it('knows the Artix-7 and Spartan-7 devices, their banks and clock pads', async () => {
-    const families = await listDevices();
-    expect(families.find(f => f.family === 'Artix-7')!.parts.find(p => p.part === 'xc7a100t')!.packages).toContain('FGG484');
-    expect(families.find(f => f.family === 'Spartan-7')!.parts.find(p => p.part === 'xc7s50')!.packages).toContain('CSGA324');
-    const artix = await devicePins('Artix-7', 'xc7a100t', 'FGG484'), spartan = await devicePins('Spartan-7', 'xc7s50', 'CSGA324');
-    expect([artix.length, spartan.length]).toEqual([285, 210]);
-    expect(artix.find(p => p.name === 'R4')).toEqual({ name: 'R4', bank: '34', function: 'IO_L13P_T2_MRCC_34', kind: 'clock' });
-    expect(spartan.find(p => p.name === 'E18')).toMatchObject({ bank: '15', kind: 'io' });
-    await expect(devicePins('Spartan-7', 'xc7s50', 'FGG484')).rejects.toThrow(/no package/);
-  });
   it('says what a 7-series image needs', () => {
     const project = seven('Artix-7'), saved = process.env.OPENXC7;
     delete process.env.OPENXC7;
