@@ -5,6 +5,8 @@ If you have not started the program yet, read [Getting started](getting-started.
 
 ## The screen
 
+![The Design workspace: the project navigator, the block diagram, the properties and the messages](images/design.png)
+
 | Part | Where | What it is for |
 | --- | --- | --- |
 | Menu bar | Top | **File**, **Edit**, **View**, **Processing**. At the right end it says **local service** or **no local service**. |
@@ -59,6 +61,8 @@ the components, designs and bus definitions as IP-XACT 1685-2014.
 
 ### Component
 
+![The Component workspace](images/component.png)
+
 A component is a design unit: a module in Verilog, an entity in VHDL.
 
 - **Ports** and **Parameters** are its interface.
@@ -95,7 +99,11 @@ The **Truth table** tab holds tables with input and output columns. Synthesizabl
 For each bus master this workspace shows what it can reach: the slaves, their base addresses and their
 registers. Address overlaps show here and in the messages.
 
+![The Memory workspace](images/memory.png)
+
 ### Pins
+
+![The Pins workspace](images/pins.png)
 
 This workspace shows the FPGA pins page of the separate project
 [pin_configurator](https://github.com/xsession/pin_configurator): a package view and an assignment table. The
@@ -106,6 +114,8 @@ another folder with the setting `OPENHDL_PIN_CONFIGURATOR`. Without it the works
 
 ### HDL
 
+![The generated files](images/hdl.png)
+
 The list **Generated files** has one HDL file for each component, and the register banks, C headers, register
 pages and constraint files. **Download file** saves the shown file through the browser. **Write all to the
 project folder** does the same as **File > Write generated files**.
@@ -114,6 +124,8 @@ The model is the source of truth: the same project always gives the same files. 
 put handwritten code into a text implementation of a component instead.
 
 ### Simulation
+
+![A simulation run: the testbench is compiled and the waves appear](images/simulate.gif)
 
 | Control | Meaning |
 | --- | --- |
@@ -133,7 +145,11 @@ inputs, besides clock and reset) and **Testbench** (the generated testbench).
 !!! note
     The testbench is SystemVerilog. A design with VHDL units cannot be simulated here yet.
 
+![The wave window after a run](images/simulation.png)
+
 ### Build
+
+![A finished compilation of the demo design for an iCE40](images/build.png)
 
 **Start compilation** runs the tasks in order: **Analysis and elaboration**, **Synthesis**, **Place and route**
 and **Assembler**. Each task shows its state.
@@ -154,6 +170,8 @@ What the flow can do depends on the device family:
 | iCE40, ECP5 | Yosys | nextpnr, icepack or ecppack |
 | Artix-7, Spartan-7 | Yosys | nextpnr-xilinx and the X-Ray tools, when `OPENXC7` and `XRAY_DB` are set |
 | Spartan-6, Gowin, Intel and others | Yosys | None. The flow stops at the netlist; use the exported constraints in the vendor's tool. |
+
+![The cells the design uses](images/resources.png)
 
 ### Debug
 
