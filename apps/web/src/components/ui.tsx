@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 const paths: Record<string, string> = {
+  "rail-open": "M3 4h18v16H3zM9 4v16M13 9l3 3-3 3", "rail-close": "M3 4h18v16H3zM9 4v16M16 9l-3 3 3 3",
   project: "M3 5h7l2 2h9v12H3z", library: "M4 4h4v16H4zM10 4h4v16h-4zM16 6l4-1 2 14-4 1z", component: "M5 5h14v14H5zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3",
   design: "M3 4h7v6H3zM14 14h7v6h-7zM10 7h4v10h0M14 17h-4", memory: "M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z", pins: "M4 4h16v16H4zM8 8h2v2H8zM14 8h2v2h-2zM8 14h2v2H8zM14 14h2v2h-2z",
   hdl: "M8 6l-5 6 5 6M16 6l5 6-5 6M13 4l-2 16", simulation: "M2 16h4V8h5v8h4V8h5v8h2", build: "M14 3l7 7-4 4-7-7zM9 9l-6 9 3 3 9-6", fsm: "M6 12a3 3 0 1 0 0.01 0M18 12a3 3 0 1 0 0.01 0M9 12h6",

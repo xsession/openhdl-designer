@@ -1,4 +1,5 @@
 // The workbench: menu and tool bars, the workspace rail, the navigator, the editors and the message dock.
+import { railWidth, SideRail } from "./SideRail";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from "react";
 import { createId, demoSoc, emptyProject, findModule, generatedFilesFolder, getTopModule, migrateProject, type Diagnostic, type ModuleModel, type ProjectModel } from "@openhdl/model";
 import { analyzeProject, importHDLProject } from "@openhdl/hdl";
@@ -34,7 +35,7 @@ type DesignTab = "Diagram" | "State machine" | "Truth table";
 type Menu = { title: string; items: Array<{ label: string; run: () => void; disabled?: boolean; key?: string } | null> };
 
 const onResize = (f: () => void) => { window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); };
-const RAIL = 76, STAGE = 340;                                                // what the rail takes and the editor keeps, in pixels
+const STAGE = 340;                                                           // what the editor keeps, in pixels
 
 const load = (): ProjectModel => { try { return migrateProject(JSON.parse(localStorage.getItem("openhdl-project") || "")); } catch { return demoSoc(); } };
 
@@ -43,6 +44,7 @@ export default function OpenHdlDesignerApp() {
   const project = history.value, setProject = history.set;
   const [selectedModuleId, setSelectedModuleId] = useState(() => getTopModule(project)?.id);
   const [workspace, setWorkspace] = useState<Workspace>(() => (new URLSearchParams(location.search).get("workspace") as Workspace) || "Design");
+  const [rail, setRail] = useState(() => railWidth("openhdl-rail"));
   const [launchRequest, setLaunchRequest] = useState(0);
   const startDebugging = () => { setWorkspace("Debug"); setLaunchRequest((n) => n + 1); };
   const [designTab, setDesignTab] = useState<DesignTab>("Diagram");
@@ -65,8 +67,8 @@ export default function OpenHdlDesignerApp() {
   const leftWanted = saved.navigator?.open ?? true, rightWanted = hasInspector && (saved.properties?.open ?? true);
   const narrow = width < 900 && leftWanted && rightWanted, rightLast = (saved.properties?.at ?? 0) > (saved.navigator?.at ?? 0);
   const rightRoom = rightWanted && !(narrow && !rightLast) ? 200 : 0;
-  const left = usePane("navigator", { edge: "left", title: "the navigator", size: 250, min: 170, keep: RAIL + STAGE + rightRoom, crowded: narrow && rightLast });
-  const right = usePane("properties", { edge: "right", title: "the properties", size: 290, min: 200, keep: RAIL + STAGE + left.px, crowded: narrow && !rightLast });
+  const left = usePane("navigator", { edge: "left", title: "the navigator", size: 250, min: 170, keep: rail + STAGE + rightRoom, crowded: narrow && rightLast });
+  const right = usePane("properties", { edge: "right", title: "the properties", size: 290, min: 200, keep: rail + STAGE + left.px, crowded: narrow && !rightLast });
   const bottom = usePane("messages", { edge: "bottom", title: "the messages", size: 150, min: 70, keep: 330, open: window.innerHeight >= 800 });
   const before = useRef<{ left: boolean; right: boolean; bottom: boolean }>(undefined);
   const focused = !left.open && !bottom.open && !(hasInspector && right.open);
@@ -248,11 +250,8 @@ export default function OpenHdlDesignerApp() {
         <ToolButton icon="theme" label={theme === "light" ? "Dark theme" : "Light theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")} />
       </div>
 
-      <nav className="rail" aria-label="Workspaces">
-        {workspaces.map((w) => (
-          <button key={w.id} className={w.id === workspace ? "active" : ""} title={w.hint} onClick={() => setWorkspace(w.id)}><Icon name={w.icon} size={20} /><span>{w.id}</span></button>
-        ))}
-      </nav>
+      <SideRail storageKey="openhdl-rail" active={workspace} onSelect={(id) => setWorkspace(id as Workspace)} onWidth={setRail}
+        items={workspaces.map((w) => ({ id: w.id, label: w.id, title: `${w.id}: ${w.hint}`, icon: w.icon }))} />
 
       {left.open && (
         <aside className="dock dock-left">
